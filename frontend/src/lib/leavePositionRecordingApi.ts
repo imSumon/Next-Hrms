@@ -1,5 +1,6 @@
 export type LeaveTypeStatus = 'Active' | 'withdrawn';
 export type LeavePositionStatus = 'proposed' | 'excepted';
+export type LeavePositionRecordStatus = LeavePositionStatus | 'confirmed';
 
 export type LeaveTypeRecord = {
   id: string;
@@ -36,11 +37,11 @@ export type LeavePositionRecord = {
   period_end: string | null;
   source_evidence: string;
   stated_basis: string;
-  status: LeavePositionStatus;
-  confirmation_recorded_at: null;
-  confirmation_actor_id: null;
-  confirmation_decision: null;
-  usable_as_approved_balance: false;
+  status: LeavePositionRecordStatus;
+  confirmation_recorded_at: string | null;
+  confirmation_actor_id: string | null;
+  confirmation_decision: string | null;
+  usable_as_approved_balance: boolean;
 };
 
 export type LeavePositionList = {
@@ -76,7 +77,7 @@ export type LeaveMovementRecord = {
 
 export type LeaveMovementList = {
   leave_position_id: string;
-  usable_as_approved_balance: false;
+  usable_as_approved_balance: boolean;
   data: LeaveMovementRecord[];
 };
 
@@ -342,6 +343,20 @@ function parseLeavePosition(body: unknown): LeavePositionRecord {
     throw new Error('leave');
   }
   const value = body as Record<string, unknown>;
+  const confirmed = value.status === 'confirmed';
+  const unconfirmedShapeInvalid = !confirmed && (
+    (value.status !== 'proposed' && value.status !== 'excepted') ||
+    value.confirmation_recorded_at !== null ||
+    value.confirmation_actor_id !== null ||
+    value.confirmation_decision !== null ||
+    value.usable_as_approved_balance !== false
+  );
+  const confirmedShapeInvalid = confirmed && (
+    typeof value.confirmation_recorded_at !== 'string' ||
+    typeof value.confirmation_actor_id !== 'string' ||
+    value.confirmation_decision !== 'confirmed' ||
+    value.usable_as_approved_balance !== true
+  );
   if (
     typeof value.id !== 'string' ||
     typeof value.employee_id !== 'string' ||
@@ -352,11 +367,8 @@ function parseLeavePosition(body: unknown): LeavePositionRecord {
     !isOptionalText(value.period_end) ||
     typeof value.source_evidence !== 'string' ||
     typeof value.stated_basis !== 'string' ||
-    (value.status !== 'proposed' && value.status !== 'excepted') ||
-    value.confirmation_recorded_at !== null ||
-    value.confirmation_actor_id !== null ||
-    value.confirmation_decision !== null ||
-    value.usable_as_approved_balance !== false
+    unconfirmedShapeInvalid ||
+    confirmedShapeInvalid
   ) {
     throw new Error('leave');
   }
@@ -370,11 +382,11 @@ function parseLeavePosition(body: unknown): LeavePositionRecord {
     period_end: value.period_end,
     source_evidence: value.source_evidence,
     stated_basis: value.stated_basis,
-    status: value.status,
-    confirmation_recorded_at: null,
-    confirmation_actor_id: null,
-    confirmation_decision: null,
-    usable_as_approved_balance: false,
+    status: value.status as LeavePositionRecord['status'],
+    confirmation_recorded_at: confirmed ? (value.confirmation_recorded_at as string) : null,
+    confirmation_actor_id: confirmed ? (value.confirmation_actor_id as string) : null,
+    confirmation_decision: confirmed ? 'confirmed' : null,
+    usable_as_approved_balance: confirmed,
   };
 }
 
@@ -383,12 +395,12 @@ function parseLeaveMovementList(body: unknown): LeaveMovementList {
     throw new Error('leave');
   }
   const value = body as Record<string, unknown>;
-  if (typeof value.leave_position_id !== 'string' || value.usable_as_approved_balance !== false || !Array.isArray(value.data)) {
+  if (typeof value.leave_position_id !== 'string' || typeof value.usable_as_approved_balance !== 'boolean' || !Array.isArray(value.data)) {
     throw new Error('leave');
   }
   return {
     leave_position_id: value.leave_position_id,
-    usable_as_approved_balance: false,
+    usable_as_approved_balance: value.usable_as_approved_balance,
     data: value.data.map(parseLeaveMovement),
   };
 }

@@ -2,6 +2,7 @@
 
 namespace App\Punch;
 
+use App\Attendance\AttendanceLocks;
 use App\Audit\EmployeeAuditTrail;
 use App\Models\AuditEvent;
 use App\Models\CompanyMembership;
@@ -233,6 +234,11 @@ class PunchRecordingRegistry
             throw new \LogicException('A punch event can only be stored against an identity of the same company that covers the event time.');
         }
 
+        // Shared company period lock, taken last (after the card and identity locks)
+        // and before ingested_at is set: finalization waits for this insert, and a
+        // punch recorded after a finalization commits after it. Punches are never
+        // refused for a finalized period; raw evidence is always kept.
+        AttendanceLocks::periodsShared($companyId);
         $event = PunchEvent::query()->create([
             'company_id' => $companyId,
             'punch_identity_id' => $identity->id,

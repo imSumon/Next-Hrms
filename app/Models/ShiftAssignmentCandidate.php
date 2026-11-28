@@ -22,12 +22,21 @@ class ShiftAssignmentCandidate extends Model
         'roster_work_date',
         'source_system',
         'source_key',
+        'effective_from',
+        'effective_to',
+        'roster_entry_kind',
+        'roster_state',
+        'published_by_user_id',
+        'published_at',
     ];
 
     protected function casts(): array
     {
         return [
             'roster_work_date' => 'date',
+            'effective_from' => 'date',
+            'effective_to' => 'date',
+            'published_at' => 'datetime',
         ];
     }
 

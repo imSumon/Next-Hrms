@@ -90,6 +90,7 @@ function DashboardWorkspace() {
           <Link className="text-sm font-semibold text-indigo-700" to="/session/attendance">Punches and day results</Link>
           <Link className="text-sm font-semibold text-indigo-700" to="/session/attendance/periods">Periods and reports</Link>
           <Link className="text-sm font-semibold text-indigo-700" to="/session/attendance/identities">Card identities</Link>
+          <Link className="text-sm font-semibold text-indigo-700" to="/session/attendance/setup">Attendance setup</Link>
         </form>
       </section>
       {dashboard.policy_configured && dashboard.day && dashboard.queue ? (
@@ -129,6 +130,8 @@ function ConfiguredDashboard({ dashboard }: { dashboard: AttendanceDashboard }) 
             <Metric label="Incomplete attendance" value={day.incomplete} hint="Only one side of the day has a punch" />
             <Metric label="Non-working day" value={day.non_working} />
             <Metric label="Other status" value={day.other_status} />
+            <Metric label="On approved leave" value={day.leave ?? 0} hint="Full-day leave, including two approved half days; not counted as absence" />
+            <Metric label="Half-day leave" value={day.half_day_leave ?? 0} hint={`${day.half_day_leave_incomplete ?? 0} with an incomplete worked half`} />
             <Metric label="Late arrivals" value={day.late} hint={`${day.late_not_calculated} results have no late figure`} />
             <Metric label="Early departures" value={day.early_departure} hint={`${day.early_not_calculated} results have no early figure`} />
           </Panel>

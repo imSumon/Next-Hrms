@@ -26,6 +26,9 @@ class AttendancePayrollHandoffLine extends Model
         'incomplete',
         'late_seconds',
         'early_seconds',
+        'leave_half_units',
+        'leave_request_id',
+        'second_half_leave_request_id',
     ];
 
     protected function casts(): array

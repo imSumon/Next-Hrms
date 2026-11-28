@@ -24,6 +24,9 @@ class ShiftVersion extends Model
         'effective_to',
         'source_system',
         'source_key',
+        'punch_before_start_minutes',
+        'punch_after_end_minutes',
+        'half_split_minutes',
     ];
 
     protected function casts(): array
@@ -32,6 +35,8 @@ class ShiftVersion extends Model
             'crosses_midnight' => 'boolean',
             'effective_from' => 'date',
             'effective_to' => 'date',
+            'punch_before_start_minutes' => 'integer',
+            'punch_after_end_minutes' => 'integer',
         ];
     }
 

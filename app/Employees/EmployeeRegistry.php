@@ -72,6 +72,15 @@ class EmployeeRegistry
                     'display_name' => $name,
                 ]);
 
+                app(EmployeeAuditTrail::class)->record(
+                    $companyId,
+                    AuditEvent::SUBJECT_EMPLOYEE,
+                    $employee->id,
+                    AuditEvent::ACTION_EMPLOYEE_CREATED,
+                    null,
+                    ['employee_code' => $code, 'display_name' => $name],
+                );
+
                 if ($episode !== null) {
                     $this->episodes->create($employee, $episode);
                 }

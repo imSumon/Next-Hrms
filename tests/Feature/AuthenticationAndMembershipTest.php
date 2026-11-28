@@ -311,7 +311,7 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
         $before = Company::query()->count();
         $usersBefore = User::query()->count();
 
-        $this->artisan('hrms:provision-dev-user', [
+        $this->artisan('hrms:provision-dev-user', ['--database' => 'proedge_new_hrms_test', 
             '--name' => 'Synthetic Clerk',
             '--email' => 'provision@example.test',
             '--password' => 'synthetic-passphrase-1',
@@ -332,7 +332,7 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
         ]);
         $this->app['env'] = 'local';
 
-        $this->artisan('hrms:provision-dev-user', [
+        $this->artisan('hrms:provision-dev-user', ['--database' => 'proedge_new_hrms_test', 
             '--name' => 'Synthetic Clerk',
             '--email' => 'Provision@example.test',
             '--password' => 'synthetic-passphrase-1',
@@ -346,7 +346,7 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
         $this->assertFalse($membership->can_manage_employees);
         $this->assertSame($companiesBefore + 1, Company::query()->count());
 
-        $this->artisan('hrms:provision-dev-user', [
+        $this->artisan('hrms:provision-dev-user', ['--database' => 'proedge_new_hrms_test', 
             '--name' => 'Synthetic Clerk',
             '--email' => 'provision@example.test',
             '--password' => 'synthetic-passphrase-1',

@@ -56,7 +56,10 @@ class AttendanceDayResultController extends Controller
                     'early_seconds' => $version?->early_seconds,
                     'selected_in_event_id' => $version?->selected_in_event_id,
                     'selected_out_event_id' => $version?->selected_out_event_id,
+                    'unclassified_event_id' => $version?->getAttribute('unclassified_event_id'),
+                    'single_punch_basis' => $version?->getAttribute('single_punch_basis'),
                     'generation_kind' => $version?->generation_kind,
+                    'leave_portion' => $version?->leave_portion,
                 ];
             })->values()->all(),
         ]);
@@ -205,11 +208,17 @@ class AttendanceDayResultController extends Controller
                 'shift_version_id' => $version->shift_version_id,
                 'selected_in_event_id' => $version->selected_in_event_id,
                 'selected_out_event_id' => $version->selected_out_event_id,
+                'unclassified_event_id' => $version->getAttribute('unclassified_event_id'),
+                'single_punch_basis' => $version->getAttribute('single_punch_basis'),
                 'override_in_at' => $this->atom($version->override_in_at),
                 'override_out_at' => $this->atom($version->override_out_at),
                 'override_in_request_id' => $version->override_in_request_id,
                 'override_out_request_id' => $version->override_out_request_id,
                 'calculated_at' => $this->atom($version->calculated_at),
+                'day_kind' => $version->day_kind,
+                'leave_request_id' => $version->leave_request_id,
+                'leave_portion' => $version->leave_portion,
+                'second_half_leave_request_id' => $version->getAttribute('second_half_leave_request_id'),
             ])->values()->all(),
             'corrections' => $corrections->map(fn (AttendanceCorrection $correction): array => $this->correctionRow($correction))->values()->all(),
             'missing_punch_requests' => AttendanceMissingPunchRequest::query()

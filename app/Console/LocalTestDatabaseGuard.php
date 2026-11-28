@@ -8,6 +8,30 @@ final class LocalTestDatabaseGuard
 
     public const DEVICE_LOG_FIXTURE_CONNECTION = 'device_log_fixture';
 
+    /**
+     * Shared guard for administrative console commands that write users,
+     * memberships, grants or audit events (M4-B4H-02). The operator must name
+     * the test database explicitly with --database, and both the configured and
+     * the actual PostgreSQL database must be that same test database. Returns a
+     * refusal message, or null when the command may continue. Only the fixed
+     * test database name is ever accepted; no other name can be confirmed.
+     */
+    public static function adminRefusal(mixed $confirmation): ?string
+    {
+        if ($confirmation !== self::DATABASE) {
+            return 'Confirm the target with --database='.self::DATABASE.'. Nothing was changed.';
+        }
+        $connection = \Illuminate\Support\Facades\DB::connection();
+        if ($connection->getDriverName() !== 'pgsql' || $connection->getDatabaseName() !== self::DATABASE) {
+            return 'Refusing to run: the configured database is not '.self::DATABASE.'. Nothing was changed.';
+        }
+        if ($connection->selectOne('select current_database() as d')->d !== self::DATABASE) {
+            return 'Refusing to run: the connected database is not '.self::DATABASE.'. Nothing was changed.';
+        }
+
+        return null;
+    }
+
     public static function accepts(?string $database, ?string $address): bool
     {
         return $database === self::DATABASE

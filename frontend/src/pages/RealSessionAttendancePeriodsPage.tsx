@@ -25,6 +25,7 @@ import {
   type PayrollIntakeIndex,
   type PayrollRunDetail,
 } from '../lib/attendanceWorkflowApi';
+import { missingSideLabel } from '../lib/singlePunchView';
 
 export function RealSessionAttendancePeriodsPage() {
   const logout = useSessionLogout();
@@ -385,7 +386,7 @@ function ReportBody({ report }: { report: AttendanceReport }) {
   return (
     <div className="mt-4 space-y-4 text-sm">
       <p>
-        Expected {report.totals.expected} · processed {report.totals.processed} · present {report.totals.present} · absent or incomplete {report.totals.incomplete} · non-working {report.totals.non_working} · other {report.totals.other} · late seconds {report.totals.late_seconds} · {report.reconciled ? 'buckets reconcile' : 'buckets do not reconcile'}
+        Expected {report.totals.expected} · processed {report.totals.processed} · present {report.totals.present} · absent or incomplete {report.totals.incomplete} · non-working {report.totals.non_working} · other {report.totals.other} · leave {report.totals.leave ?? 0} · half-day leave {report.totals.half_leave ?? 0} · late seconds {report.totals.late_seconds} · {report.reconciled ? 'buckets reconcile' : 'buckets do not reconcile'}
       </p>
       <p>Raw punches {report.raw_event_count} · selected as in or out {report.selected_event_count}</p>
       <table className="w-full border-collapse text-left">
@@ -416,10 +417,16 @@ function ReportBody({ report }: { report: AttendanceReport }) {
           ))}
         </tbody>
       </table>
-      <ExceptionList title="Absent or incomplete days" items={report.exceptions.map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.status_code ?? '—'}${item.incomplete ? `, missing ${item.missing.replace('_', ' ')}` : ''}`)} />
+      <ExceptionList title="Absent or incomplete days" items={report.exceptions.map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.status_code ?? '—'}${item.incomplete ? `, ${missingSideLabel(item.missing)}` : ''}`)} />
+      <ExceptionList title="Unclassified single punches (block finalization until resolved)" items={(report.unclassified_punches ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: punch ${item.unclassified_event_id}, status ${item.status_code ?? '—'}, ${item.blocking ? 'blocking — needs an approved missing-punch time' : 'not blocking'}${item.generation_kind === 'correction' ? ' (status corrected; the punch is still unresolved)' : ''}`)} />
       <ExceptionList title="Expected days without a result" items={report.missing_results.map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}`)} />
+      <ExceptionList title="Punches on non-working days (review only)" items={(report.non_working_attendance_review ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.day_kind.replace('_', ' ')}, ${item.status_code ?? '—'}${item.override_in_request_id ? ', approved missing in-punch' : ''}`)} />
+      <ExceptionList title="Corrected non-working days (review only)" items={(report.non_working_correction_review ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${(item.day_kind ?? 'non-working day').replace('_', ' ')}, ${item.status_code ?? '—'}, counted as ${item.treated_as_worked ? 'worked' : 'not worked'}${item.warning ? `. ${item.warning}` : ''}`)} />
+      <ExceptionList title="Leave review (warning only)" items={(report.leave_review ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.kind === 'punches_on_full_day_leave' ? 'punches on a full-day leave day' : item.kind === 'leave_reference_not_effective' ? 'the result refers to leave that is no longer approved; no leave is counted' : 'approved leave on a non-working day'}`)} />
+      <ExceptionList title="Leave changes waiting for recalculation (blocks finalization)" items={(report.pending_leave_impacts ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.source === 'leave_cancelled' ? 'leave cancelled' : 'leave approved'}${item.blocked_by_correction ? ', correction decision needed' : ''}`)} />
       <ExceptionList title="Corrections waiting for a decision" items={report.pending_corrections.map((item) => `${item.employee_id} ${item.work_date}`)} />
       <ExceptionList title="Missing-punch requests waiting for review" items={report.pending_missing_punch_requests.map((item) => `${item.employee_id} ${item.work_date}: ${item.punch_side}`)} />
+      <ExceptionList title="Punch attributions waiting for an independent decision (blocks finalization)" items={(report.pending_punch_attributions ?? []).map((item) => `${item.employee_id} punch ${item.punch_event_id}: ${item.earlier_work_date ?? '—'} or ${item.later_work_date ?? '—'}, requested for ${item.selected_work_date ?? '—'}`)} />
       <ExceptionList title="Approved missing-punch times now meeting a recorded punch" items={report.missing_punch_conflicts.map((item) => `${item.employee_id} ${item.work_date}: ${item.punch_sides.join(', ')}`)} />
       <ExceptionList title="Punch days without a result" items={report.unprocessed_punches.map((item) => `${item.employee_id} ${item.work_date}: ${item.event_count} punches`)} />
     </div>
@@ -558,7 +565,7 @@ function HandoffDetail({ handoff }: { handoff: PayrollHandoff }) {
     <section className="rounded-xl border border-stone-200 bg-white px-4 py-4 shadow-sm" aria-label="Payroll handoff">
       <h2 className="text-lg font-semibold">Payroll handoff ({handoff.handoff_state})</h2>
       <p className="mt-1 text-sm text-stone-600">
-        Employees {handoff.employee_count} · days {handoff.line_count} · present {handoff.present_count} · absent or incomplete {handoff.incomplete_count} · non-working {handoff.non_working_count} · other {handoff.other_status_count} · late seconds {handoff.late_seconds_total}
+        Employees {handoff.employee_count} · days {handoff.line_count} · present {handoff.present_count} · absent or incomplete {handoff.incomplete_count} · non-working {handoff.non_working_count} · other {handoff.other_status_count} · leave {handoff.leave_count ?? 0} · half-day leave {handoff.half_leave_count ?? 0} · leave half-day units {handoff.leave_half_units_total ?? 0} · late seconds {handoff.late_seconds_total}
       </p>
       <table className="mt-3 w-full border-collapse text-left text-sm">
         <thead>

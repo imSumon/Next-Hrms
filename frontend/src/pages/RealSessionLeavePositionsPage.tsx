@@ -86,7 +86,7 @@ function PositionListView() {
       <p className="text-sm text-stone-500">Laravel session / Leave positions</p>
       <h1 className="mt-1 text-2xl font-semibold text-stone-900">Leave positions</h1>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
-        Proposed or excepted leave-position records and their movements. A stored amount is recorded evidence only. It is not an approved or usable leave balance.
+        Leave-position records and their movements. A proposed or excepted amount is recorded evidence only. It becomes a usable balance only after a separate leave balance confirmer confirms it in the Leave workspace.
       </p>
       <div className="mt-4">
         {loading ? <Status title="Reading leave positions." role="status" /> : (
@@ -209,7 +209,7 @@ function CreatePositionForm({
       }}
     >
       <h2 className="text-lg font-semibold">Add leave position</h2>
-      <p className="mt-1 text-sm text-stone-600">Status may be proposed or excepted only. Confirmation and approved-balance use are not available.</p>
+      <p className="mt-1 text-sm text-stone-600">Status may be proposed or excepted. Confirmation is a separate confirmer action, and a confirmed position cannot be edited.</p>
       {typesResult.status === 'ok' && types.length === 0 ? (
         <p className="mt-3 text-sm text-stone-600">
           Add a leave type first. <Link className="font-semibold text-indigo-700" to="/session/leave-types">Open leave types</Link>
@@ -590,7 +590,7 @@ function updateInputFrom(record: LeavePositionRecord): LeavePositionUpdateInput 
     period_end: record.period_end ?? '',
     source_evidence: record.source_evidence,
     stated_basis: record.stated_basis,
-    status: record.status,
+    status: record.status === 'confirmed' ? 'proposed' : record.status,
   };
 }
 

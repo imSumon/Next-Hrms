@@ -32,11 +32,24 @@ class LeaveTypeRegistry
 
     public function create(string $companyId, string $name, string $status): LeaveType
     {
-        return LeaveType::query()->create([
-            'company_id' => $companyId,
-            'name' => $name,
-            'status' => $status,
-        ]);
+        return DB::transaction(function () use ($companyId, $name, $status) {
+            $type = LeaveType::query()->create([
+                'company_id' => $companyId,
+                'name' => $name,
+                'status' => $status,
+            ]);
+
+            app(EmployeeAuditTrail::class)->record(
+                $companyId,
+                AuditEvent::SUBJECT_LEAVE_TYPE,
+                (string) $type->id,
+                AuditEvent::ACTION_LEAVE_TYPE_CREATED,
+                null,
+                ['name' => $name, 'status' => $status],
+            );
+
+            return $type;
+        });
     }
 
     public function update(LeaveType $type, string $name, string $status): LeaveType

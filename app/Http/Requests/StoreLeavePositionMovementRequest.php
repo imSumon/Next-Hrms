@@ -35,6 +35,8 @@ class StoreLeavePositionMovementRequest extends FormRequest
             'direction' => ['required', 'string', 'regex:/\S/u'],
             'related_reference' => ['nullable', 'string', 'regex:/\S/u'],
             'reverses_movement_id' => ['nullable', 'string', 'regex:/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}$/'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+            'counts_toward_balance' => ['prohibited'],
             'kind' => ['prohibited'],
             'leave_kind' => ['prohibited'],
         ];

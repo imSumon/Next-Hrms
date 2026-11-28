@@ -168,7 +168,7 @@ class OrganizationMasterJsonTest extends EmployeeDatabaseTestCase
             $row = $master['model']::query()->find($created->json('id'));
             $this->assertSame('Kept Code', $row->name);
             $this->assertSame('KEEP', $row->code);
-            $this->assertSame(0, AuditEvent::query()->where('subject_id', $row->id)->count());
+            $this->assertSame([$master['created']], AuditEvent::query()->where('subject_id', $row->id)->pluck('action_kind')->all());
         }
     }
 
@@ -199,7 +199,7 @@ class OrganizationMasterJsonTest extends EmployeeDatabaseTestCase
                 ->assertJsonPath('changes.1.new_status', 'withdrawn')
                 ->assertJsonCount(2, 'changes');
 
-            $events = AuditEvent::query()->where('subject_id', $id)->orderBy('id')->get();
+            $events = AuditEvent::query()->where('subject_id', $id)->whereIn('action_kind', [AuditEvent::ACTION_NAME_UPDATED, AuditEvent::ACTION_STATUS_UPDATED])->orderBy('id')->get();
             $this->assertSame($updated->json('changes.0.acted_at'), $events[0]->acted_at->format(\DateTimeInterface::ATOM));
             $this->assertSame($north->id, $events[0]->company_id);
             $this->assertSame($master['subject'], $events[0]->subject_kind);
@@ -240,6 +240,61 @@ class OrganizationMasterJsonTest extends EmployeeDatabaseTestCase
         $row = Department::query()->find($created->json('id'));
         $this->assertSame('Open Desk', $row->name);
         $this->assertSame('Active', $row->status);
+        $this->assertSame([AuditEvent::ACTION_DEPARTMENT_CREATED], AuditEvent::query()->where('company_id', $north->id)->pluck('action_kind')->all());
+    }
+
+    public function test_creation_records_one_event_with_the_new_values(): void
+    {
+        $north = $this->company('Synthetic North Workshop');
+        $user = $this->signInFor($north, false, 'active', true);
+
+        foreach ($this->masters() as $master) {
+            $created = $this->postJson('/api/'.$master['path'], [
+                'name' => 'Field Desk',
+                'code' => 'FD',
+                'status' => 'Active',
+            ])->assertCreated();
+
+            $this->postJson('/api/'.$master['path'], [
+                'name' => 'Field Desk Copy',
+                'code' => 'FD',
+                'status' => 'Active',
+            ])->assertStatus(422)->assertJsonPath('errors.code.0', 'This code is already used in this company.');
+            $this->postJson('/api/'.$master['path'], [
+                'name' => '',
+                'status' => 'Active',
+            ])->assertStatus(422);
+
+            $event = AuditEvent::query()->where('company_id', $north->id)->where('action_kind', $master['created'])->sole();
+            $this->assertSame($master['subject'], $event->subject_kind);
+            $this->assertSame($created->json('id'), $event->subject_id);
+            $this->assertSame($user->id, $event->acting_user_id);
+            $this->assertNull($event->previous_value);
+            $this->assertSame(['code' => 'FD', 'name' => 'Field Desk', 'status' => 'Active'], $event->new_value);
+            $this->assertSame(1, $master['model']::query()->where('company_id', $north->id)->count());
+        }
+        $this->assertSame(2, AuditEvent::query()->where('company_id', $north->id)->count());
+    }
+
+    public function test_an_audit_failure_rolls_back_the_master_creation(): void
+    {
+        $north = $this->company('Synthetic North Workshop');
+        $this->signInFor($north, false, 'active', true);
+
+        foreach ($this->masters() as $master) {
+            $this->mock(EmployeeAuditTrail::class, function ($mock): void {
+                $mock->shouldReceive('record')->once()->andThrow(new \RuntimeException('audit failed'));
+            });
+
+            $this->postJson('/api/'.$master['path'], [
+                'name' => 'Lost Desk',
+                'code' => 'LD',
+                'status' => 'Active',
+            ])->assertStatus(500)
+                ->assertJsonMissing(['name' => 'Lost Desk']);
+
+            $this->assertSame(0, $master['model']::query()->where('company_id', $north->id)->count());
+        }
         $this->assertSame(0, AuditEvent::query()->where('company_id', $north->id)->count());
     }
 
@@ -290,13 +345,13 @@ class OrganizationMasterJsonTest extends EmployeeDatabaseTestCase
     }
 
     /**
-     * @return list<array{path: string, model: class-string, subject: string}>
+     * @return list<array{path: string, model: class-string, subject: string, created: string}>
      */
     private function masters(): array
     {
         return [
-            ['path' => 'departments', 'model' => Department::class, 'subject' => AuditEvent::SUBJECT_DEPARTMENT],
-            ['path' => 'designations', 'model' => Designation::class, 'subject' => AuditEvent::SUBJECT_DESIGNATION],
+            ['path' => 'departments', 'model' => Department::class, 'subject' => AuditEvent::SUBJECT_DEPARTMENT, 'created' => AuditEvent::ACTION_DEPARTMENT_CREATED],
+            ['path' => 'designations', 'model' => Designation::class, 'subject' => AuditEvent::SUBJECT_DESIGNATION, 'created' => AuditEvent::ACTION_DESIGNATION_CREATED],
         ];
     }
 

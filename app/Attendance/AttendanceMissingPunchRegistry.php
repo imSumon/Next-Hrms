@@ -6,6 +6,7 @@ use App\Audit\EmployeeAuditTrail;
 use App\Models\AttendanceDayResult;
 use App\Models\AttendanceDayResultVersion;
 use App\Models\AttendanceMissingPunchRequest;
+use App\Models\PunchEvent;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +56,7 @@ class AttendanceMissingPunchRegistry
                 'punch_side' => 'This side already has a punch. Replacing a recorded punch time is not an approved workflow.',
             ]);
         }
+        $this->assertChronology($companyId, $current, $side, $instant);
         $window = $this->processor->window($companyId, $employeeId, $workDate);
         if ($instant->lessThan($window['from']) || $instant->greaterThan($window['to'])) {
             throw ValidationException::withMessages([
@@ -64,6 +66,9 @@ class AttendanceMissingPunchRegistry
 
         return DB::transaction(function () use ($companyId, $employeeId, $workDate, $side, $instant, $reason, $actorId, $current): AttendanceMissingPunchRequest {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            // Re-checked inside the write transaction so the shared period lock is held
+            // until the pending request (a finalization blocker) is committed.
+            app(AttendancePeriodRegistry::class)->assertWritable($companyId, $workDate);
             $open = AttendanceMissingPunchRequest::query()
                 ->where('company_id', $companyId)
                 ->where('employee_id', $employeeId)
@@ -170,6 +175,43 @@ class AttendanceMissingPunchRegistry
 
             return $request;
         });
+    }
+
+    /**
+     * ATT-CALC-LOGIC-04: a requested in time must be strictly before the day's
+     * out time, and a requested out time strictly after its in time, whether
+     * that side is a recorded punch or an approved time. Against an unclassified
+     * single punch the same order applies, so the punch can later take the other
+     * side. Submission never resolves the punch; only an approval recalculates.
+     */
+    private function assertChronology(string $companyId, AttendanceDayResultVersion $current, string $side, Carbon $instant): void
+    {
+        $eventIds = array_values(array_filter([
+            $current->selected_in_event_id,
+            $current->selected_out_event_id,
+            $current->getAttribute('unclassified_event_id'),
+        ]));
+        $times = $eventIds === [] ? collect() : PunchEvent::query()
+            ->where('company_id', $companyId)
+            ->whereIn('id', $eventIds)
+            ->get(['id', 'event_at'])
+            ->mapWithKeys(fn (PunchEvent $event): array => [$event->id => $event->event_at]);
+        $at = fn (?string $id): ?Carbon => $id === null ? null : $times->get($id);
+        $unclassified = $at($current->getAttribute('unclassified_event_id'));
+        if ($side === 'in') {
+            $limits = array_filter([$at($current->selected_out_event_id) ?? $current->override_out_at, $unclassified]);
+            $refused = collect($limits)->contains(fn (Carbon $limit): bool => $instant->greaterThanOrEqualTo($limit));
+        } else {
+            $limits = array_filter([$at($current->selected_in_event_id) ?? $current->override_in_at, $unclassified]);
+            $refused = collect($limits)->contains(fn (Carbon $limit): bool => $instant->lessThanOrEqualTo($limit));
+        }
+        if ($refused) {
+            throw ValidationException::withMessages([
+                'requested_event_at' => $side === 'in'
+                    ? 'The requested in time must be before the day\'s out time'.($unclassified === null ? '' : ' and its unclassified punch').'.'
+                    : 'The requested out time must be after the day\'s in time'.($unclassified === null ? '' : ' and its unclassified punch').'.',
+            ]);
+        }
     }
 
     private function current(string $companyId, string $employeeId, string $workDate): AttendanceDayResultVersion

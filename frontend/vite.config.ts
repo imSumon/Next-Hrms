@@ -10,6 +10,8 @@ export default defineConfig({
     proxy: {
       '/api': { target: 'http://localhost:8000', changeOrigin: false },
       '/login': { target: 'http://localhost:8000', changeOrigin: false },
+      // UAT-LOGIN-01B: local UAT demo sign-in; Laravel registers it only on a server started with --uat-demo-login.
+      '/uat-demo-login': { target: 'http://localhost:8000', changeOrigin: false },
       '/company': { target: 'http://localhost:8000', changeOrigin: false },
       '/logout': { target: 'http://localhost:8000', changeOrigin: false },
       '/employees': { target: 'http://localhost:8000', changeOrigin: false },

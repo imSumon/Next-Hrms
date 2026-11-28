@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\EmploymentEpisode;
 use DateTimeInterface;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -73,6 +74,13 @@ class EmploymentEpisodeRegistry
             ]);
         }
 
+        // Employee row first, then the episode: the same order as employment-assignment
+        // writes, so an episode change and an assignment change never interleave.
+        Employee::query()->where('company_id', $employee->company_id)->where('id', $employee->id)->lockForUpdate()->first();
+        $current = $episode->exists
+            ? EmploymentEpisode::query()->where('company_id', $employee->company_id)->where('id', $episode->id)->lockForUpdate()->first()
+            : null;
+
         if ($status === 'Open') {
             $otherOpen = EmploymentEpisode::query()
                 ->where('employee_id', $employee->id)
@@ -95,6 +103,18 @@ class EmploymentEpisodeRegistry
             'episode_status' => $status,
         ];
 
+        // Recorded employment assignments (if any) must stay inside this and every
+        // other employment. With no assignment facts this returns at once.
+        $assignments = app(EmploymentAssignmentRegistry::class);
+        $toClose = $assignments->assertEpisodeChangeAllowed(
+            $employee->company_id,
+            $employee->id,
+            $current,
+            (string) $newValues['joining_date'],
+            $newValues['last_working_date'],
+            $status,
+        );
+
         $episode->fill([
             'company_id' => $employee->company_id,
             'employee_id' => $employee->id,
@@ -112,6 +132,18 @@ class EmploymentEpisodeRegistry
             $previous,
             $newValues,
         );
+
+        if ($toClose !== []) {
+            $end = Carbon::createFromFormat('!Y-m-d', (string) $newValues['last_working_date'])->addDay()->toDateString();
+            $assignments->closeForEpisodeEnd(
+                $employee->company_id,
+                $employee->id,
+                $episode->id,
+                $end,
+                $toClose,
+                'Employment ended ('.$status.') with last working date '.$newValues['last_working_date'].'.',
+            );
+        }
 
         return $episode;
     }

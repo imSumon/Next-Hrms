@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { PunchAttributionPanel } from '../components/PunchAttributionPanel';
 import { RealSessionLinks } from '../components/RealSessionLinks';
 import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
 import {
@@ -20,6 +21,7 @@ import {
   type PunchLogReport,
   type PunchLogRow,
 } from '../lib/attendanceWorkflowApi';
+import { defaultMissingSide, singlePunchBasisLabel } from '../lib/singlePunchView';
 
 export function RealSessionAttendancePage() {
   const logout = useSessionLogout();
@@ -108,6 +110,7 @@ function AttendanceWorkspace() {
         onNotice={setNotice}
       />
       <PunchLogUpload onImported={() => setReloadKey((value) => value + 1)} />
+      <PunchAttributionPanel />
       <PunchTable punches={punches.body.data} />
       <DayTable
         days={days.body.data}
@@ -382,7 +385,14 @@ function DayDetail({ detail, onChanged, onNotice }: { detail: AttendanceDayDetai
           <li key={version.id} className="py-3">
             <p className="font-semibold">{version.generation_kind} {version.id === detail.current_version_id ? '(current)' : ''}</p>
             <p className="mt-1 text-stone-600">Status {version.status_code ?? '—'}, late {version.late_seconds ?? '—'}, incomplete {version.incomplete ? 'yes' : 'no'}</p>
-            <p className="mt-1 text-stone-600">In {version.selected_in_event_id ?? '—'} · Out {version.selected_out_event_id ?? '—'}</p>
+            <p className="mt-1 text-stone-600">Electronic punch used as in {version.selected_in_event_id ?? '—'} · as out {version.selected_out_event_id ?? '—'}</p>
+            {singlePunchBasisLabel(version.single_punch_basis) !== null ? (
+              <p className={`mt-1 ${version.single_punch_basis === 'unclassified' ? 'font-semibold text-amber-800' : 'text-stone-600'}`}>
+                Single punch: {singlePunchBasisLabel(version.single_punch_basis)}
+                {version.unclassified_event_id ? ` (electronic punch ${version.unclassified_event_id}, not used as in or out)` : ''}
+                {version.single_punch_basis !== 'unclassified' ? '. The device records no direction.' : ''}
+              </p>
+            ) : null}
             {version.override_in_at || version.override_out_at ? (
               <p className="mt-1 text-stone-600">
                 Approved missing-punch time: {version.override_in_at ? `in ${version.override_in_at}` : ''}{version.override_in_at && version.override_out_at ? ' · ' : ''}{version.override_out_at ? `out ${version.override_out_at}` : ''}
@@ -392,14 +402,18 @@ function DayDetail({ detail, onChanged, onNotice }: { detail: AttendanceDayDetai
           </li>
         ))}
       </ul>
-      <MissingPunchForm detail={detail} onChanged={onChanged} onNotice={onNotice} />
+      {/* Keyed by the current version so the default side follows a newly calculated version. */}
+      <MissingPunchForm key={detail.current_version_id} detail={detail} onChanged={onChanged} onNotice={onNotice} />
       <CorrectionForm detail={detail} onChanged={onChanged} onNotice={onNotice} />
     </section>
   );
 }
 
 function MissingPunchForm({ detail, onChanged, onNotice }: { detail: AttendanceDayDetail; onChanged: () => Promise<void>; onNotice: (message: string) => void }) {
-  const [side, setSide] = useState<'in' | 'out'>('out');
+  const currentVersion = detail.versions.find((version) => version.id === detail.current_version_id) ?? null;
+  const unclassified = (currentVersion?.unclassified_event_id ?? null) !== null;
+  // ATT-CALC-LOGIC-06: OUT for an IN-only day, IN for an OUT-only day; otherwise the previous default.
+  const [side, setSide] = useState<'in' | 'out'>(() => defaultMissingSide(currentVersion) ?? 'out');
   const [requestedAt, setRequestedAt] = useState('');
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
@@ -439,6 +453,11 @@ function MissingPunchForm({ detail, onChanged, onNotice }: { detail: AttendanceD
     <form className="mt-4 border-t border-stone-100 pt-4" onSubmit={onSubmit} aria-label="Missing punch request">
       <h3 className="font-semibold">Missing punch request</h3>
       <p className="mt-1 text-sm text-stone-600">Only a side with no recorded punch can be requested. Give the time with its UTC offset, for example 2026-09-13T21:00:00+06:00. A blank time is not filled from the shift. A reviewer with the review grant decides.</p>
+      {unclassified ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="note">
+          This day&apos;s single punch is unclassified. Choose IN or OUT: an IN time must be before the punch, an OUT time after it. Submitting does not resolve the day; it is resolved only when an independent reviewer approves the request, and the punch then becomes the other side.
+        </p>
+      ) : null}
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         <label className="text-sm">
           <span className="font-semibold text-stone-600">Side</span>

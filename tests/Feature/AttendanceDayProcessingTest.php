@@ -11,6 +11,7 @@ use App\Models\AttendancePolicy;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\PunchEvent;
+use App\Models\PunchRecordingWriter;
 use App\Models\Shift;
 use App\Models\ShiftAssignmentCandidate;
 use App\Models\ShiftVersion;
@@ -211,6 +212,8 @@ class AttendanceDayProcessingTest extends EmployeeDatabaseTestCase
             'SL',
             'Synthetic status correction',
         );
+        $checker = $this->signInFor($company, false);
+        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $company->id, 'authorized_at' => now()]);
 
         $applied = app(AttendanceCorrectionRegistry::class)->decide($company->id, $correction->id, 'approved');
 
@@ -250,6 +253,8 @@ class AttendanceDayProcessingTest extends EmployeeDatabaseTestCase
             'A',
             'Synthetic rejection',
         );
+        $checker = $this->signInFor($company, false);
+        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $company->id, 'authorized_at' => now()]);
 
         $rejected = app(AttendanceCorrectionRegistry::class)->decide($company->id, $correction->id, 'rejected');
 

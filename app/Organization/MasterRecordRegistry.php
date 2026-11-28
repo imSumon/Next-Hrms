@@ -20,13 +20,14 @@ class MasterRecordRegistry
     public function __construct(
         private string $modelClass,
         private string $subjectKind,
+        private ?string $createdAction = null,
     ) {}
 
     public function paginate(string $companyId, ?string $search): LengthAwarePaginator
     {
         $term = trim((string) $search);
 
-        return $this->modelClass::query()
+        return $this->baseQuery()
             ->where('company_id', $companyId)
             ->when($term !== '', function ($query) use ($term) {
                 $pattern = '%'.$this->escapeLike($term).'%';
@@ -43,7 +44,7 @@ class MasterRecordRegistry
 
     public function find(string $companyId, string $recordId): ?Model
     {
-        return $this->modelClass::query()
+        return $this->baseQuery()
             ->where('company_id', $companyId)
             ->where('id', $recordId)
             ->first();
@@ -59,12 +60,26 @@ class MasterRecordRegistry
                 $code = $this->normalizedCode($attributes['code'] ?? null);
                 $this->assertCodeAvailable($companyId, $code);
 
-                return $this->modelClass::query()->create([
+                $extra = $this->extraAttributes($companyId, $attributes);
+
+                $record = $this->modelClass::query()->create([
                     'company_id' => $companyId,
+                    ...$extra,
                     'code' => $code,
                     'name' => trim($attributes['name']),
                     'status' => $attributes['status'],
                 ]);
+
+                app(EmployeeAuditTrail::class)->record(
+                    $companyId,
+                    $this->subjectKind,
+                    (string) $record->getAttribute('id'),
+                    $this->createdAction ?? ($this->subjectKind === AuditEvent::SUBJECT_DESIGNATION ? AuditEvent::ACTION_DESIGNATION_CREATED : AuditEvent::ACTION_DEPARTMENT_CREATED),
+                    null,
+                    [...$extra, 'code' => $code, 'name' => $record->getAttribute('name'), 'status' => $record->getAttribute('status')],
+                );
+
+                return $record;
             });
         } catch (QueryException $exception) {
             $this->rethrowUnique($exception);
@@ -78,6 +93,7 @@ class MasterRecordRegistry
         $newName = trim($name);
 
         return DB::transaction(function () use ($record, $previousName, $previousStatus, $newName, $status) {
+            $this->guardStatusChange($record, $status);
             $record->setAttribute('name', $newName);
             $record->setAttribute('status', $status);
             $record->save();
@@ -106,6 +122,32 @@ class MasterRecordRegistry
 
             return $record;
         });
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<Model>
+     */
+    protected function baseQuery(): \Illuminate\Database\Eloquent\Builder
+    {
+        return $this->modelClass::query();
+    }
+
+    /**
+     * Runs inside the updating transaction before the save. A master with
+     * lifecycle rules locks and re-reads its own row here and throws a
+     * ValidationException to refuse the change. Default: no rule.
+     */
+    protected function guardStatusChange(Model $record, string $newStatus): void {}
+
+    /**
+     * Master-specific columns written on creation, validated inside the creating transaction.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    protected function extraAttributes(string $companyId, array $attributes): array
+    {
+        return [];
     }
 
     private function assertCodeAvailable(string $companyId, ?string $code): void

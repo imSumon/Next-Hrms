@@ -2,6 +2,7 @@
 
 namespace App\Punch;
 
+use App\Attendance\AttendanceLocks;
 use App\Audit\EmployeeAuditTrail;
 use App\Models\AuditEvent;
 use App\Models\Employee;
@@ -47,6 +48,8 @@ class PunchIdentityRegistry
                 ->where('identity_value', $value)
                 ->lockForUpdate()
                 ->get();
+            // A mapping decides whose punches count; taken last, before the checks and write.
+            AttendanceLocks::periodsShared($companyId);
             foreach ($existing as $row) {
                 if (! $this->overlaps($from, $to, $row->effective_from, $row->effective_to)) {
                     continue;
@@ -108,6 +111,7 @@ class PunchIdentityRegistry
             app(PunchRecordingRegistry::class)->lockCardAcrossCompanies($found->identity_value);
             DB::select('select pg_advisory_xact_lock(hashtext(?)::bigint)', [$companyId.'|'.$found->identity_value]);
             $identity = PunchIdentity::query()->where('company_id', $companyId)->where('id', $found->id)->lockForUpdate()->first();
+            AttendanceLocks::periodsShared($companyId);
             if (! $to->greaterThan($identity->effective_from)) {
                 throw ValidationException::withMessages(['effective_to' => 'The end must be after the start of the mapping.']);
             }

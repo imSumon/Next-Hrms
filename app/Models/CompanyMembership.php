@@ -20,6 +20,7 @@ class CompanyMembership extends Model
         'status',
         'can_manage_employees',
         'can_manage_organization_masters',
+        'employee_id',
     ];
 
     protected function casts(): array
@@ -38,5 +39,10 @@ class CompanyMembership extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    public function employee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class);
     }
 }

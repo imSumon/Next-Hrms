@@ -23,12 +23,15 @@ class LeavePositionMovement extends Model
         'reverses_movement_id',
         'acting_user_id',
         'recorded_at',
+        'reason',
+        'leave_request_id',
     ];
 
     protected function casts(): array
     {
         return [
             'recorded_at' => 'datetime',
+            'counts_toward_balance' => 'boolean',
         ];
     }
 

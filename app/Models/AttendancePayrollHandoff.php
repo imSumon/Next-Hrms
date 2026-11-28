@@ -27,6 +27,9 @@ class AttendancePayrollHandoff extends Model
         'non_working_count',
         'other_status_count',
         'late_seconds_total',
+        'leave_count',
+        'half_leave_count',
+        'leave_half_units_total',
     ];
 
     protected function casts(): array

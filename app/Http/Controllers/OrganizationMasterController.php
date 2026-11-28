@@ -7,8 +7,11 @@ use App\Http\Requests\UpdateOrganizationMasterRequest;
 use App\Models\AuditEvent;
 use App\Models\Company;
 use App\Models\CompanyMembership;
+use App\Models\LocationNode;
+use App\Organization\BranchRegistry;
 use App\Organization\DepartmentRegistry;
 use App\Organization\DesignationRegistry;
+use App\Organization\LocationNodeRegistry;
 use App\Organization\MasterRecordRegistry;
 use App\Tenancy\CompanyContext;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +23,8 @@ class OrganizationMasterController extends Controller
     public function __construct(
         private DepartmentRegistry $departments,
         private DesignationRegistry $designations,
+        private BranchRegistry $branches,
+        private LocationNodeRegistry $locationNodes,
     ) {}
 
     public function jsonIndex(Request $request, CompanyContext $context, string $master): JsonResponse
@@ -50,6 +55,8 @@ class OrganizationMasterController extends Controller
             'code' => $validated['code'] ?? null,
             'name' => $validated['name'],
             'status' => $validated['status'],
+            // Read only by the location-node registry; StoreLocationNodeRequest requires it.
+            'branch_id' => $validated['branch_id'] ?? null,
         ]);
 
         return response()->json($this->recordPayload($context, $company, $master, $record), 201);
@@ -70,6 +77,8 @@ class OrganizationMasterController extends Controller
         return match ($master) {
             'department' => $this->departments,
             'designation' => $this->designations,
+            'branch' => $this->branches,
+            'location_node' => $this->locationNodes,
             default => abort(404),
         };
     }
@@ -79,6 +88,8 @@ class OrganizationMasterController extends Controller
         return match ($master) {
             'department' => AuditEvent::SUBJECT_DEPARTMENT,
             'designation' => AuditEvent::SUBJECT_DESIGNATION,
+            'branch' => AuditEvent::SUBJECT_BRANCH,
+            'location_node' => AuditEvent::SUBJECT_LOCATION_NODE,
             default => abort(404),
         };
     }
@@ -112,18 +123,23 @@ class OrganizationMasterController extends Controller
     }
 
     /**
-     * @return array{id: string, code: ?string, name: string, status: string}
+     * @return array<string, ?string>
      */
     private function rowPayload(Model $record): array
     {
         $code = $record->getAttribute('code');
-
-        return [
+        $row = [
             'id' => (string) $record->getAttribute('id'),
             'code' => is_string($code) ? $code : null,
             'name' => (string) $record->getAttribute('name'),
             'status' => (string) $record->getAttribute('status'),
         ];
+        if ($record instanceof LocationNode) {
+            $row['branch_id'] = $record->branch_id;
+            $row['branch_name'] = $record->branch?->name;
+        }
+
+        return $row;
     }
 
     /**

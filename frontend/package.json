@@ -5,9 +5,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/dateFormat.test.ts"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^5.29.3",
+    "dayjs": "^1.11.23",
     "lucide-react": "^0.544.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",

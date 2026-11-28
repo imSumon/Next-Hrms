@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Audit\EmployeeAuditTrail;
 use App\Models\AuditEvent;
 use App\Models\Company;
 use App\Models\Employee;
+use App\Models\EmploymentEpisode;
 use Tests\EmployeeDatabaseTestCase;
 
 class EmployeeAuditTest extends EmployeeDatabaseTestCase
@@ -184,6 +186,83 @@ class EmployeeAuditTest extends EmployeeDatabaseTestCase
 
         $this->assertSame('North Fran Updated', $employee->refresh()->display_name);
         $this->assertSame(1, AuditEvent::query()->where('company_id', $company->id)->count());
+    }
+
+    public function test_employee_creation_records_the_employee_before_its_episode(): void
+    {
+        $company = $this->company('Synthetic North Workshop');
+        $actor = $this->signInFor($company);
+
+        $this->post('/employees', [
+            'employee_code' => 'SYN-70',
+            'display_name' => 'North Hana Sample',
+            'joining_date' => '2026-04-01',
+            'episode_status' => 'Open',
+        ])->assertRedirect();
+
+        $employee = Employee::query()->where('company_id', $company->id)->where('employee_code', 'SYN-70')->sole();
+        $created = AuditEvent::query()->where('action_kind', AuditEvent::ACTION_EMPLOYEE_CREATED)->sole();
+        $this->assertSame($company->id, $created->company_id);
+        $this->assertSame(AuditEvent::SUBJECT_EMPLOYEE, $created->subject_kind);
+        $this->assertSame($employee->id, $created->subject_id);
+        $this->assertSame($actor->id, $created->acting_user_id);
+        $this->assertNull($created->previous_value);
+        $this->assertSame(['employee_code' => 'SYN-70', 'display_name' => 'North Hana Sample'], $created->new_value);
+        $this->assertNull($created->reason);
+        $this->assertSame(
+            [AuditEvent::ACTION_EMPLOYEE_CREATED, AuditEvent::ACTION_EPISODE_CREATED],
+            AuditEvent::forEmployee($employee)->pluck('action_kind')->all(),
+        );
+        $this->assertSame(2, AuditEvent::query()->where('company_id', $company->id)->count());
+
+        $this->get('/employees/'.$employee->id)
+            ->assertOk()
+            ->assertSeeInOrder(['Employee created', 'Employee code: SYN-70', 'Display name: North Hana Sample', 'Employment episode created']);
+    }
+
+    public function test_refused_employee_creation_records_no_event(): void
+    {
+        $north = $this->company('Synthetic North Workshop');
+        $south = $this->company('Synthetic South Workshop');
+        $this->employee($north, 'SYN-71', 'North Ivo Sample');
+        $this->signInFor($north);
+
+        $this->post('/employees', [
+            'employee_code' => '',
+            'display_name' => '',
+        ])->assertSessionHasErrors(['employee_code', 'display_name']);
+        $this->post('/employees', [
+            'company_id' => $south->id,
+            'employee_code' => 'SYN-72',
+            'display_name' => 'North Jo Sample',
+        ])->assertSessionHasErrors('company_id');
+        $this->post('/employees', [
+            'employee_code' => 'SYN-71',
+            'display_name' => 'North Ivo Copy',
+        ])->assertSessionHasErrors('employee_code');
+
+        $this->assertSame(1, Employee::query()->where('company_id', $north->id)->count());
+        $this->assertSame(0, AuditEvent::query()->whereIn('company_id', [$north->id, $south->id])->count());
+    }
+
+    public function test_an_audit_failure_rolls_back_the_employee_creation(): void
+    {
+        $company = $this->company('Synthetic North Workshop');
+        $this->signInFor($company);
+        $this->mock(EmployeeAuditTrail::class, function ($mock): void {
+            $mock->shouldReceive('record')->once()->andThrow(new \RuntimeException('audit failed'));
+        });
+
+        $this->post('/employees', [
+            'employee_code' => 'SYN-73',
+            'display_name' => 'North Kai Sample',
+            'joining_date' => '2026-04-01',
+            'episode_status' => 'Open',
+        ])->assertStatus(500);
+
+        $this->assertSame(0, Employee::query()->where('company_id', $company->id)->count());
+        $this->assertSame(0, EmploymentEpisode::query()->where('company_id', $company->id)->count());
+        $this->assertSame(0, AuditEvent::query()->where('company_id', $company->id)->count());
     }
 
     public function test_another_company_cannot_read_the_audit_history(): void

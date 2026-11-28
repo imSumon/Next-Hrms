@@ -36,7 +36,18 @@ class AttendanceDayResultVersion extends Model
         'override_in_request_id',
         'override_out_request_id',
         'calculated_at',
+        'day_kind',
+        'leave_request_id',
+        'leave_portion',
+        'second_half_leave_request_id',
+        'approved_non_working_outcome',
+        // ATT-CALC-LOGIC-03: the unresolved lone punch, and how a lone punch's side was decided.
+        'unclassified_event_id',
+        'single_punch_basis',
     ];
+
+    /** @var list<string> ATT-CALC-LOGIC-03: allowed single_punch_basis values (also enforced by the database). */
+    public const SINGLE_PUNCH_BASES = ['position_in', 'position_out', 'unclassified', 'out_by_approved_in', 'in_by_approved_out'];
 
     protected function casts(): array
     {
@@ -64,5 +75,22 @@ class AttendanceDayResultVersion extends Model
     public function previousVersion(): BelongsTo
     {
         return $this->belongsTo(self::class, 'previous_version_id');
+    }
+
+    /**
+     * Whether the employee worked this non-working day. An approved correction's
+     * recorded outcome decides; without one (a historical correction, an
+     * unspecified status, or no correction) a selected in-punch or an approved
+     * missing in-punch does.
+     */
+    public function workedOnNonWorkingDay(): bool
+    {
+        $outcome = $this->generation_kind === 'correction' ? $this->getAttribute('approved_non_working_outcome') : null;
+
+        return match ($outcome) {
+            'worked' => true,
+            'not_worked' => false,
+            default => $this->selected_in_event_id !== null || $this->override_in_request_id !== null,
+        };
     }
 }

@@ -22,4 +22,20 @@ return [
         'max_rows' => (int) env('ATTENDANCE_DEVICE_LOG_MAX_ROWS', 2000),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Employment assignments (Step 19B M3)
+    |--------------------------------------------------------------------------
+    |
+    | Effective-dated department, designation, branch and location facts. The
+    | endpoints answer 404 until this is enabled. It stays OFF until separation
+    | integration, legacy department migration and roster reporting (M4/M5)
+    | are complete and approved.
+    |
+    */
+
+    'employment_assignments' => [
+        'enabled' => (bool) env('ATTENDANCE_EMPLOYMENT_ASSIGNMENTS_ENABLED', false),
+    ],
+
 ];

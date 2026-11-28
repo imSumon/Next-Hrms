@@ -1,3 +1,4 @@
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { CompanyHistory } from './components/CompanyHistory';
 import { RequirePreview } from './components/RequirePreview';
@@ -22,6 +23,7 @@ import { RealSessionAttendanceDashboardPage } from './pages/RealSessionAttendanc
 import { RealSessionAttendancePage } from './pages/RealSessionAttendancePage';
 import { RealSessionAttendancePeriodsPage } from './pages/RealSessionAttendancePeriodsPage';
 import { RealSessionDirectoryPage } from './pages/RealSessionDirectoryPage';
+import { RealSessionInitialDepartmentApprovalsPage } from './pages/RealSessionInitialDepartmentApprovalsPage';
 import { RealSessionLeavePositionsPage } from './pages/RealSessionLeavePositionsPage';
 import { RealSessionLeaveTypesPage } from './pages/RealSessionLeaveTypesPage';
 import { RealSessionDesignationsPage, RealSessionDepartmentsPage } from './pages/RealSessionMasterPage';
@@ -30,6 +32,25 @@ import { RealSessionPunchIdentitiesPage } from './pages/RealSessionPunchIdentiti
 import { SignInPage } from './pages/SignInPage';
 import { AdminShell } from './shells/AdminShell';
 import { EssShell } from './shells/EssShell';
+
+const RealSessionShiftAssignmentPage = lazy(() => import('./pages/RealSessionShiftAssignmentPage').then((module) => ({ default: module.RealSessionShiftAssignmentPage })));
+const RealSessionRosterPlanningPage = lazy(() => import('./pages/RealSessionRosterPlanningPage').then((module) => ({ default: module.RealSessionRosterPlanningPage })));
+const RealSessionMyRosterPage = lazy(() => import('./pages/RealSessionMyRosterPage').then((module) => ({ default: module.RealSessionMyRosterPage })));
+const RealSessionMyLeavePage = lazy(() => import('./pages/RealSessionMyLeavePage').then((module) => ({ default: module.RealSessionMyLeavePage })));
+const RealSessionLeaveApprovalsPage = lazy(() => import('./pages/RealSessionLeaveApprovalsPage').then((module) => ({ default: module.RealSessionLeaveApprovalsPage })));
+const RealSessionLeaveHrPage = lazy(() => import('./pages/RealSessionLeaveHrPage').then((module) => ({ default: module.RealSessionLeaveHrPage })));
+const RealSessionAttendanceBatchPage = lazy(() => import('./pages/RealSessionAttendanceBatchPage').then((module) => ({ default: module.RealSessionAttendanceBatchPage })));
+const RealSessionAttendanceRecalculationPage = lazy(() => import('./pages/RealSessionAttendanceRecalculationPage').then((module) => ({ default: module.RealSessionAttendanceRecalculationPage })));
+const RealSessionAttendanceSetupPage = lazy(() => import('./pages/RealSessionAttendanceSetupPage').then((module) => ({ default: module.RealSessionAttendanceSetupPage })));
+const RealSessionCompanyCalendarPage = lazy(() => import('./pages/RealSessionCompanyCalendarPage').then((module) => ({ default: module.RealSessionCompanyCalendarPage })));
+const RealSessionSalaryStructurePage = lazy(() => import('./pages/RealSessionSalaryStructurePage').then((module) => ({ default: module.RealSessionSalaryStructurePage })));
+const RealSessionEmployeeSalaryPage = lazy(() => import('./pages/RealSessionEmployeeSalaryPage').then((module) => ({ default: module.RealSessionEmployeeSalaryPage })));
+const RealSessionSalaryAssignmentStatusPage = lazy(() => import('./pages/RealSessionSalaryAssignmentStatusPage').then((module) => ({ default: module.RealSessionSalaryAssignmentStatusPage })));
+const RealSessionPayrollPolicyPage = lazy(() => import('./pages/RealSessionPayrollPolicyPage').then((module) => ({ default: module.RealSessionPayrollPolicyPage })));
+
+function ShiftRosterRoute({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<p className="px-4 py-8 text-stone-600">Loading shift and roster.</p>}>{children}</Suspense>;
+}
 
 export function App() {
   return (
@@ -49,6 +70,21 @@ export function App() {
       <Route path="/session/attendance/periods" element={<RealSessionAttendancePeriodsPage />} />
       <Route path="/session/attendance/dashboard" element={<RealSessionAttendanceDashboardPage />} />
       <Route path="/session/attendance/identities" element={<RealSessionPunchIdentitiesPage />} />
+      <Route path="/session/attendance/setup" element={<ShiftRosterRoute><RealSessionAttendanceSetupPage /></ShiftRosterRoute>} />
+      <Route path="/session/shift-roster/assignments" element={<ShiftRosterRoute><RealSessionShiftAssignmentPage /></ShiftRosterRoute>} />
+      <Route path="/session/shift-roster/roster" element={<ShiftRosterRoute><RealSessionRosterPlanningPage /></ShiftRosterRoute>} />
+      <Route path="/session/leave" element={<ShiftRosterRoute><RealSessionMyLeavePage /></ShiftRosterRoute>} />
+      <Route path="/session/leave/approvals" element={<ShiftRosterRoute><RealSessionLeaveApprovalsPage /></ShiftRosterRoute>} />
+      <Route path="/session/leave/hr" element={<ShiftRosterRoute><RealSessionLeaveHrPage /></ShiftRosterRoute>} />
+      <Route path="/session/attendance/processing" element={<ShiftRosterRoute><RealSessionAttendanceBatchPage /></ShiftRosterRoute>} />
+      <Route path="/session/attendance/recalculation" element={<ShiftRosterRoute><RealSessionAttendanceRecalculationPage /></ShiftRosterRoute>} />
+      <Route path="/session/shift-roster/calendar" element={<ShiftRosterRoute><RealSessionCompanyCalendarPage /></ShiftRosterRoute>} />
+      <Route path="/session/my-roster" element={<ShiftRosterRoute><RealSessionMyRosterPage /></ShiftRosterRoute>} />
+      <Route path="/session/payroll/salary-setup" element={<ShiftRosterRoute><RealSessionSalaryStructurePage /></ShiftRosterRoute>} />
+      <Route path="/session/payroll/employee-salary" element={<ShiftRosterRoute><RealSessionEmployeeSalaryPage /></ShiftRosterRoute>} />
+      <Route path="/session/payroll/salary-assignment-status" element={<ShiftRosterRoute><RealSessionSalaryAssignmentStatusPage /></ShiftRosterRoute>} />
+      <Route path="/session/payroll/policy" element={<ShiftRosterRoute><RealSessionPayrollPolicyPage /></ShiftRosterRoute>} />
+      <Route path="/session/initial-department-approvals" element={<RealSessionInitialDepartmentApprovalsPage />} />
       <Route path="/session/leave-positions" element={<RealSessionLeavePositionsPage />} />
       <Route path="/session/leave-positions/:recordId" element={<RealSessionLeavePositionsPage />} />
       <Route path="/preview/sign-in" element={<SignInPage />} />

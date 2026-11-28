@@ -45,7 +45,7 @@ class AttendanceDashboard
         $this->report->assertRange($date, $date);
         $day = $this->report->build($companyId, $date, $date);
         $punchedEmployees = $this->punchedEmployees($companyId, $date, $zone);
-        $results = $this->resultBreakdown($policy, $this->report->results($companyId, $date, $date));
+        $results = $this->resultBreakdown($policy, $this->report->results($companyId, $date, $date), $this->report->effectiveLeave($companyId, $date, $date));
         $noPunch = collect($day['missing_results'])->reject(fn (array $row): bool => in_array($row['employee_id'], $punchedEmployees, true))->count();
         [$rangeFrom, $rangeTo, $period] = $this->queueRange($companyId, $date);
         $queueFrom = $rangeFrom;
@@ -110,10 +110,16 @@ class AttendanceDashboard
     }
 
     /**
+     * Each employee-day falls into exactly one bucket. Approved leave is its own
+     * bucket, never absence; a half-day leave day with an incomplete worked half
+     * is also counted under half_day_leave_incomplete, and its late and early
+     * figures still count.
+     *
      * @param  Collection<int, AttendanceDayResult>  $results
+     * @param  array<string, array{units: int, leave_request_ids: list<string>, primary_leave_request_id: string}>  $effectiveLeave
      * @return array<string, int>
      */
-    private function resultBreakdown(AttendancePolicy $policy, $results): array
+    private function resultBreakdown(AttendancePolicy $policy, $results, array $effectiveLeave): array
     {
         $counts = [
             'present' => 0,
@@ -121,6 +127,9 @@ class AttendanceDashboard
             'incomplete' => 0,
             'non_working' => 0,
             'other_status' => 0,
+            'leave' => 0,
+            'half_day_leave' => 0,
+            'half_day_leave_incomplete' => 0,
             'late' => 0,
             'late_not_calculated' => 0,
             'early_departure' => 0,
@@ -135,15 +144,21 @@ class AttendanceDashboard
             }
             $hasIn = $version->selected_in_event_id !== null || $version->override_in_at !== null;
             $hasOut = $version->selected_out_event_id !== null || $version->override_out_at !== null;
-            $class = $this->report->dayClass($policy, $version);
+            $class = $this->report->effectiveDayClass($policy, $version, $effectiveLeave[$result->employee_id.'|'.$result->work_date->toDateString()] ?? null);
             $key = match (true) {
+                $class === AttendancePeriodReport::CLASS_LEAVE => 'leave',
+                $class === AttendancePeriodReport::CLASS_HALF_LEAVE => 'half_day_leave',
                 $class === AttendancePeriodReport::CLASS_PRESENT => 'present',
                 $class === AttendancePeriodReport::CLASS_NON_WORKING => 'non_working',
                 $class === AttendancePeriodReport::CLASS_OTHER => 'other_status',
-                $hasIn xor $hasOut => 'incomplete',
+                // ATT-CALC-LOGIC-08: an unclassified single punch is recorded evidence, so the day is incomplete, not absent.
+                ($hasIn xor $hasOut) || $version->getAttribute('unclassified_event_id') !== null => 'incomplete',
                 default => 'calculated_absent',
             };
             $counts[$key]++;
+            if ($key === 'half_day_leave' && $version->incomplete) {
+                $counts['half_day_leave_incomplete']++;
+            }
             if ($version->late_seconds === null) {
                 $counts['late_not_calculated']++;
             } elseif ($version->late_seconds > 0) {

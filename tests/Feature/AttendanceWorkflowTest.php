@@ -9,6 +9,7 @@ use App\Models\AttendanceCorrectionValue;
 use App\Models\AttendanceDayResult;
 use App\Models\AttendanceDayResultVersion;
 use App\Models\AttendancePolicy;
+use App\Models\AuditEvent;
 use App\Models\Company;
 use App\Models\CompanyMembership;
 use App\Models\Employee;
@@ -352,15 +353,17 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
             'status_code' => 'SL',
             'reason' => 'Synthetic rejection',
         ])->assertCreated();
-        $this->postJson('/api/attendance/corrections/'.$rejected->json('id').'/decision', [
-            'decision' => 'rejected',
-        ])->assertOk()->assertJsonPath('correction_state', 'rejected');
         $approved = $this->postJson('/api/attendance/corrections', [
             'employee_id' => $approvedEmployee->id,
             'work_date' => '2026-09-02',
             'status_code' => 'SL',
             'reason' => 'Synthetic approval',
         ])->assertCreated();
+        $checker = $this->signInFor($company['company'], false);
+        $this->grant($checker, $company['company']);
+        $this->postJson('/api/attendance/corrections/'.$rejected->json('id').'/decision', [
+            'decision' => 'rejected',
+        ])->assertOk()->assertJsonPath('correction_state', 'rejected');
         $this->postJson('/api/attendance/corrections/'.$approved->json('id').'/decision', [
             'decision' => 'approved',
         ])->assertOk()->assertJsonPath('correction_state', 'applied');
@@ -375,6 +378,54 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
         $this->assertSame($approvedDetail->json('versions.0.selected_in_event_id'), $approvedDetail->json('versions.1.selected_in_event_id'));
         $approvedPunch?->refresh();
         $this->assertSame($approvedAt, $approvedPunch?->event_at?->toIso8601String());
+    }
+
+    public function test_the_requester_cannot_decide_their_own_correction_and_a_separate_writer_can(): void
+    {
+        $company = $this->preparedCompany('Harbor Correction Checker', [
+            'present_status_code' => 'P',
+            'correction_fields' => 'status_code',
+        ]);
+        $shift = $this->shift($company['company'], 'Day', '09:00:00', '17:00:00', false);
+        $employees = [];
+        foreach (['SYN-CC-1', 'SYN-CC-2'] as $code) {
+            $employees[$code] = $this->employee($company['company'], $code, 'Synthetic '.$code);
+            $this->candidate($company['company'], $employees[$code], $shift, 'default', null);
+            $this->punch($company['company'], $employees[$code], '2026-09-02T09:00:00+06:00');
+            $this->punch($company['company'], $employees[$code], '2026-09-02T17:00:00+06:00');
+            $this->postJson('/api/attendance/day-results', ['employee_id' => $employees[$code]->id, 'work_date' => '2026-09-02'])->assertCreated();
+        }
+        $first = $this->postJson('/api/attendance/corrections', ['employee_id' => $employees['SYN-CC-1']->id, 'work_date' => '2026-09-02', 'status_code' => 'SL', 'reason' => 'Synthetic self review'])->assertCreated()->json('id');
+        $second = $this->postJson('/api/attendance/corrections', ['employee_id' => $employees['SYN-CC-2']->id, 'work_date' => '2026-09-02', 'status_code' => 'SL', 'reason' => 'Synthetic rejection'])->assertCreated()->json('id');
+        $pointer = AttendanceDayResult::query()->where('employee_id', $employees['SYN-CC-1']->id)->value('current_version_id');
+        $versions = AttendanceDayResultVersion::query()->where('company_id', $company['company']->id)->count();
+
+        foreach (['approved', 'rejected'] as $decision) {
+            $this->postJson('/api/attendance/corrections/'.$first.'/decision', ['decision' => $decision])
+                ->assertStatus(422)
+                ->assertJsonPath('errors.correction_id.0', 'The requester cannot decide their own correction.');
+        }
+
+        $this->assertSame(['submitted', null, null], [AttendanceCorrection::query()->find($first)->correction_state, AttendanceCorrection::query()->find($first)->decided_by_user_id, AttendanceCorrection::query()->find($first)->applied_version_id]);
+        $this->assertSame($pointer, AttendanceDayResult::query()->where('employee_id', $employees['SYN-CC-1']->id)->value('current_version_id'));
+        $this->assertSame($versions, AttendanceDayResultVersion::query()->where('company_id', $company['company']->id)->count());
+        $this->assertSame(['original', 'requested'], AttendanceCorrectionValue::query()->where('attendance_correction_id', $first)->orderBy('value_stage')->pluck('value_stage')->all());
+        $refusals = AuditEvent::query()->where('company_id', $company['company']->id)->where('subject_id', $first)->where('action_kind', 'attendance_correction_self_review_refused')->orderBy('acted_at')->orderBy('id')->get();
+        $this->assertSame([['approved', $company['user']->id], ['rejected', $company['user']->id]], $refusals->map(fn (AuditEvent $event): array => [$event->new_value['decision'], $event->new_value['acting_user_id']])->sortBy(0)->values()->all());
+
+        $other = $this->preparedCompany('Harbor Correction Other', ['correction_fields' => 'status_code']);
+        $this->postJson('/api/attendance/corrections/'.$second.'/decision', ['decision' => 'approved'])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.correction_id.0', 'There is no submitted correction to decide.');
+        $this->assertSame('submitted', AttendanceCorrection::query()->find($second)->correction_state);
+        $this->assertNotSame($other['company']->id, $company['company']->id);
+
+        $checker = $this->signInFor($company['company'], false);
+        $this->grant($checker, $company['company']);
+        $this->postJson('/api/attendance/corrections/'.$first.'/decision', ['decision' => 'approved'])->assertOk()->assertJsonPath('correction_state', 'applied');
+        $this->postJson('/api/attendance/corrections/'.$second.'/decision', ['decision' => 'rejected'])->assertOk()->assertJsonPath('correction_state', 'rejected');
+        $this->assertSame([$checker->id, $checker->id], [AttendanceCorrection::query()->find($first)->decided_by_user_id, AttendanceCorrection::query()->find($second)->decided_by_user_id]);
+        $this->assertSame('correction', AttendanceDayResultVersion::query()->find(AttendanceDayResult::query()->where('employee_id', $employees['SYN-CC-1']->id)->value('current_version_id'))->generation_kind);
     }
 
     public function test_next_day_two_does_not_pull_a_punch_from_the_next_calendar_date(): void

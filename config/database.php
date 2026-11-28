@@ -98,6 +98,8 @@ return [
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
             'timezone' => 'UTC',
+            // PAY-M1c-T1D-1S: off by default; the guarded UAT runtime refuses unless it is true.
+            'mask_bindings_in_exception_messages' => filter_var(env('DB_MASK_BINDINGS', false), FILTER_VALIDATE_BOOLEAN),
         ],
 
         'sqlsrv' => [

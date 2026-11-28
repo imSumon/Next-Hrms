@@ -4,9 +4,11 @@ namespace App\Payroll;
 
 use App\Attendance\AttendancePeriodReport;
 use App\Audit\EmployeeAuditTrail;
+use App\Models\AttendanceDayResultVersion;
 use App\Models\AttendancePayrollHandoff;
 use App\Models\AttendancePayrollHandoffLine;
 use App\Models\AttendancePeriod;
+use App\Models\AuditEvent;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRun;
 use App\Models\PayrollRunAttendanceInput;
@@ -31,8 +33,33 @@ class PayrollAttendanceIntake
         'attendance.absent_or_incomplete_days' => 'Absent or incomplete days',
         'attendance.non_working_days' => 'Non-working days',
         'attendance.other_status_days' => 'Days with another status',
+        'attendance.leave_days' => 'Full-day leave days',
+        'attendance.half_leave_days' => 'Half-day leave days',
+        'attendance.leave_half_day_units' => 'Leave half-day units (2 per full day, 1 per half day)',
+        'attendance.half_leave_incomplete_days' => 'Half-day leave days with an incomplete worked half',
         'attendance.late_seconds' => 'Late seconds',
+        'attendance.holiday_worked_days' => 'Holiday days worked',
+        'attendance.weekly_off_worked_days' => 'Weekly-off or rostered-off days worked',
+        'attendance.late_days' => 'Days late after grace',
+        'attendance.early_seconds' => 'Early-departure seconds',
     ];
+
+    /**
+     * Subsets of non-working days; they need the day kind of each line's result version.
+     *
+     * @var list<string>
+     */
+    public const WORKED_NON_WORKING_INPUTS = ['attendance.holiday_worked_days', 'attendance.weekly_off_worked_days'];
+
+    /**
+     * @var list<string>
+     */
+    public const ATTENDANCE_FACT_INPUTS = ['attendance.holiday_worked_days', 'attendance.weekly_off_worked_days', 'attendance.late_days', 'attendance.early_seconds'];
+
+    /**
+     * How many earlier result versions are searched for a missing day kind.
+     */
+    private const DAY_KIND_LOOKBACK = 20;
 
     public function openPeriod(string $companyId, string $periodStart, string $periodEnd, string $label): PayrollPeriod
     {
@@ -47,12 +74,24 @@ class PayrollAttendanceIntake
             throw ValidationException::withMessages(['period_start' => 'A payroll period already starts on this date.']);
         }
 
-        return PayrollPeriod::query()->create([
-            'company_id' => $companyId,
-            'period_start' => $periodStart,
-            'period_end' => $periodEnd,
-            'label' => $label,
-        ]);
+        return DB::transaction(function () use ($companyId, $periodStart, $periodEnd, $label): PayrollPeriod {
+            $period = PayrollPeriod::query()->create([
+                'company_id' => $companyId,
+                'period_start' => $periodStart,
+                'period_end' => $periodEnd,
+                'label' => $label,
+            ]);
+            app(EmployeeAuditTrail::class)->record(
+                $companyId,
+                AuditEvent::SUBJECT_PAYROLL_PERIOD,
+                (string) $period->id,
+                AuditEvent::ACTION_PAYROLL_PERIOD_CREATED,
+                null,
+                ['period_start' => $periodStart, 'period_end' => $periodEnd, 'label' => $label],
+            );
+
+            return $period;
+        });
     }
 
     /**
@@ -93,6 +132,21 @@ class PayrollAttendanceIntake
                     'input_key' => $key,
                 ]);
             }
+            app(EmployeeAuditTrail::class)->record(
+                $companyId,
+                AuditEvent::SUBJECT_PAYROLL_RUN,
+                (string) $run->id,
+                AuditEvent::ACTION_PAYROLL_RUN_CREATED,
+                null,
+                [
+                    'payroll_period_id' => $period->id,
+                    'run_sequence' => $run->run_sequence,
+                    'run_state' => $run->run_state,
+                    'attendance_usage' => $run->attendance_usage,
+                    'input_keys' => $inputKeys,
+                    'previous_run_id' => $run->previous_run_id,
+                ],
+            );
 
             return $run;
         });
@@ -139,8 +193,9 @@ class PayrollAttendanceIntake
             }
             $keys = PayrollRunDeclaredInput::query()->where('payroll_run_id', $run->id)->pluck('input_key')->all();
             $lines = AttendancePayrollHandoffLine::query()->where('company_id', $companyId)->where('attendance_payroll_handoff_id', $handoff->id)->get();
-            $values = $this->aggregate($lines);
-            $this->reconcile($handoff, $lines, $values);
+            $workedKinds = array_intersect($keys, self::WORKED_NON_WORKING_INPUTS) === [] ? [] : $this->workedNonWorkingDayKinds($companyId, $lines);
+            $values = $this->aggregate($lines, $workedKinds);
+            $this->reconcile($handoff, $lines, $values, $keys, $workedKinds);
             foreach ($values as $employeeId => $employeeValues) {
                 foreach ($keys as $key) {
                     PayrollRunAttendanceInput::query()->create([
@@ -170,23 +225,105 @@ class PayrollAttendanceIntake
     }
 
     /**
+     * The day kind of each non-working line the employee worked (see
+     * AttendanceDayResultVersion::workedOnNonWorkingDay()). A version without a day kind, such as a
+     * correction approved before day kinds were copied, takes the kind of the
+     * nearest earlier version that has one.
+     *
      * @param  Collection<int, AttendancePayrollHandoffLine>  $lines
+     * @return array<string, string> Handoff line id => day kind.
+     */
+    private function workedNonWorkingDayKinds(string $companyId, Collection $lines): array
+    {
+        $nonWorking = $lines->where('day_class', AttendancePeriodReport::CLASS_NON_WORKING);
+        $versions = AttendanceDayResultVersion::query()
+            ->where('company_id', $companyId)
+            ->whereIn('id', $nonWorking->pluck('result_version_id')->unique()->values()->all())
+            ->get(['id', 'day_kind', 'previous_version_id', 'selected_in_event_id', 'override_in_request_id', 'generation_kind', 'approved_non_working_outcome'])
+            ->keyBy('id');
+        $kinds = [];
+        $pending = [];
+        foreach ($versions as $version) {
+            if ($version->day_kind !== null) {
+                $kinds[$version->id] = $version->day_kind;
+            } elseif ($version->previous_version_id !== null) {
+                $pending[$version->id] = $version->previous_version_id;
+            }
+        }
+        for ($step = 0; $pending !== [] && $step < self::DAY_KIND_LOOKBACK; $step++) {
+            $earlier = AttendanceDayResultVersion::query()
+                ->where('company_id', $companyId)
+                ->whereIn('id', array_values(array_unique($pending)))
+                ->get(['id', 'day_kind', 'previous_version_id'])
+                ->keyBy('id');
+            foreach ($pending as $origin => $cursor) {
+                $found = $earlier->get($cursor);
+                if ($found?->day_kind !== null) {
+                    $kinds[$origin] = $found->day_kind;
+                    unset($pending[$origin]);
+                } elseif ($found?->previous_version_id !== null) {
+                    $pending[$origin] = $found->previous_version_id;
+                } else {
+                    unset($pending[$origin]);
+                }
+            }
+        }
+        $worked = [];
+        $unresolved = 0;
+        foreach ($nonWorking as $line) {
+            $version = $versions->get($line->result_version_id);
+            if ($version === null || ! $version->workedOnNonWorkingDay()) {
+                continue;
+            }
+            if (! isset($kinds[$version->id])) {
+                $unresolved++;
+
+                continue;
+            }
+            $worked[(string) $line->id] = $kinds[$version->id];
+        }
+        if ($unresolved > 0) {
+            throw ValidationException::withMessages([
+                'attendance_payroll_handoff_id' => $unresolved.' worked non-working days in this handoff have no recorded day kind, so holiday and weekly-off work cannot be counted.',
+            ]);
+        }
+
+        return $worked;
+    }
+
+    /**
+     * @param  Collection<int, AttendancePayrollHandoffLine>  $lines
+     * @param  array<string, string>  $workedKinds
      * @return array<string, array<string, int>>
      */
-    private function aggregate($lines): array
+    private function aggregate($lines, array $workedKinds): array
     {
         $values = [];
         foreach ($lines as $line) {
             $row = $values[$line->employee_id] ?? array_fill_keys(array_keys(self::ATTENDANCE_INPUTS), 0);
             $row['attendance.day_count']++;
             $row['attendance.late_seconds'] += $line->late_seconds ?? 0;
+            $row['attendance.late_days'] += ($line->late_seconds ?? 0) > 0 ? 1 : 0;
+            $row['attendance.early_seconds'] += $line->early_seconds ?? 0;
+            $workedKind = $workedKinds[(string) $line->id] ?? null;
+            if ($workedKind === 'holiday') {
+                $row['attendance.holiday_worked_days']++;
+            } elseif (in_array($workedKind, ['weekly_off', 'roster_off'], true)) {
+                $row['attendance.weekly_off_worked_days']++;
+            }
             $key = match ($line->day_class) {
                 AttendancePeriodReport::CLASS_PRESENT => 'attendance.present_days',
                 AttendancePeriodReport::CLASS_INCOMPLETE => 'attendance.absent_or_incomplete_days',
                 AttendancePeriodReport::CLASS_NON_WORKING => 'attendance.non_working_days',
+                AttendancePeriodReport::CLASS_LEAVE => 'attendance.leave_days',
+                AttendancePeriodReport::CLASS_HALF_LEAVE => 'attendance.half_leave_days',
                 default => 'attendance.other_status_days',
             };
             $row[$key]++;
+            $row['attendance.leave_half_day_units'] += (int) $line->leave_half_units;
+            if ($line->day_class === AttendancePeriodReport::CLASS_HALF_LEAVE && $line->incomplete) {
+                $row['attendance.half_leave_incomplete_days']++;
+            }
             $values[$line->employee_id] = $row;
         }
         ksort($values);
@@ -197,8 +334,10 @@ class PayrollAttendanceIntake
     /**
      * @param  Collection<int, AttendancePayrollHandoffLine>  $lines
      * @param  array<string, array<string, int>>  $values
+     * @param  list<string>  $keys
+     * @param  array<string, string>  $workedKinds
      */
-    private function reconcile(AttendancePayrollHandoff $handoff, $lines, array $values): void
+    private function reconcile(AttendancePayrollHandoff $handoff, $lines, array $values, array $keys, array $workedKinds): void
     {
         $sum = fn (string $key): int => array_sum(array_column($values, $key));
         $checks = [
@@ -208,12 +347,34 @@ class PayrollAttendanceIntake
             'absent or incomplete' => [$sum('attendance.absent_or_incomplete_days'), $handoff->incomplete_count],
             'non-working' => [$sum('attendance.non_working_days'), $handoff->non_working_count],
             'other status' => [$sum('attendance.other_status_days'), $handoff->other_status_count],
+            'leave' => [$sum('attendance.leave_days'), (int) $handoff->leave_count],
+            'half leave' => [$sum('attendance.half_leave_days'), (int) $handoff->half_leave_count],
+            'leave half-day units' => [$sum('attendance.leave_half_day_units'), (int) $handoff->leave_half_units_total],
             'late seconds' => [$sum('attendance.late_seconds'), $handoff->late_seconds_total],
         ];
         $failed = [];
         foreach ($checks as $label => [$lineTotal, $headerTotal]) {
             if ($lineTotal !== $headerTotal) {
                 $failed[] = 'The handoff '.$label.' total does not match its lines.';
+            }
+        }
+        if (array_intersect($keys, self::ATTENDANCE_FACT_INPUTS) !== []) {
+            $facts = [
+                'late days' => [$sum('attendance.late_days'), $lines->filter(fn (AttendancePayrollHandoffLine $line): bool => ($line->late_seconds ?? 0) > 0)->count()],
+                'early-departure seconds' => [$sum('attendance.early_seconds'), (int) $lines->sum(fn (AttendancePayrollHandoffLine $line): int => $line->early_seconds ?? 0)],
+                'worked non-working days' => [$sum('attendance.holiday_worked_days') + $sum('attendance.weekly_off_worked_days'), count(array_intersect($workedKinds, ['holiday', 'weekly_off', 'roster_off']))],
+            ];
+            foreach ($facts as $label => [$total, $lineTotal]) {
+                if ($total !== $lineTotal) {
+                    $failed[] = 'The '.$label.' total does not match the handoff lines.';
+                }
+            }
+            foreach ($values as $employeeValues) {
+                if ($employeeValues['attendance.non_working_days'] < $employeeValues['attendance.holiday_worked_days'] + $employeeValues['attendance.weekly_off_worked_days']
+                    || $employeeValues['attendance.late_days'] > $employeeValues['attendance.day_count']) {
+                    $failed[] = 'Worked non-working days or late days exceed the handed-over days they belong to.';
+                    break;
+                }
             }
         }
         if ($failed !== []) {

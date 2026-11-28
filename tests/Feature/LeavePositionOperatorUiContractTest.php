@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Audit\EmployeeAuditTrail;
 use App\Models\AuditEvent;
 use App\Models\Company;
 use App\Models\Employee;
@@ -76,6 +77,47 @@ class LeavePositionOperatorUiContractTest extends EmployeeDatabaseTestCase
                 ->where('subject_kind', AuditEvent::SUBJECT_LEAVE_TYPE)
                 ->value('acting_user_id'),
         );
+    }
+
+    public function test_leave_type_creation_records_one_event_and_refusals_record_none(): void
+    {
+        $company = $this->company('Operator UI Workshop');
+        $other = $this->company('Other Operator Workshop');
+        $user = $this->signInFor($company, false, 'active', false);
+        $this->authorizeWriter($user, $company);
+
+        $this->postJson('/api/leave-types', ['name' => ' ', 'status' => 'Active'])->assertStatus(422);
+        $this->postJson('/api/leave-types', ['name' => 'Casual', 'status' => 'Paused'])->assertStatus(422);
+        $this->postJson('/api/leave-types', ['name' => 'Casual', 'status' => 'Active', 'company_id' => $other->id])->assertStatus(422);
+        $this->assertSame(0, AuditEvent::query()->whereIn('company_id', [$company->id, $other->id])->count());
+
+        $created = $this->postJson('/api/leave-types', ['name' => ' Casual ', 'status' => 'Active'])->assertCreated();
+
+        $event = AuditEvent::query()->where('company_id', $company->id)->sole();
+        $this->assertSame(AuditEvent::SUBJECT_LEAVE_TYPE, $event->subject_kind);
+        $this->assertSame($created->json('id'), $event->subject_id);
+        $this->assertSame(AuditEvent::ACTION_LEAVE_TYPE_CREATED, $event->action_kind);
+        $this->assertSame($user->id, $event->acting_user_id);
+        $this->assertNull($event->previous_value);
+        $this->assertSame(['name' => 'Casual', 'status' => 'Active'], $event->new_value);
+        $this->assertSame(0, AuditEvent::query()->where('company_id', $other->id)->count());
+    }
+
+    public function test_an_audit_failure_rolls_back_the_leave_type_creation(): void
+    {
+        $company = $this->company('Operator UI Workshop');
+        $user = $this->signInFor($company, false, 'active', false);
+        $this->authorizeWriter($user, $company);
+        $this->mock(EmployeeAuditTrail::class, function ($mock): void {
+            $mock->shouldReceive('record')->once()->andThrow(new \RuntimeException('audit failed'));
+        });
+
+        $this->postJson('/api/leave-types', ['name' => 'Casual', 'status' => 'Active'])
+            ->assertStatus(500)
+            ->assertJsonMissing(['name' => 'Casual']);
+
+        $this->assertSame(0, LeaveType::query()->where('company_id', $company->id)->count());
+        $this->assertSame(0, AuditEvent::query()->where('company_id', $company->id)->count());
     }
 
     public function test_operator_screens_record_positions_and_append_only_reversals(): void

@@ -28,7 +28,11 @@ class LeavePosition extends Model
         'status',
         'variance',
         'reconciliation_result',
+        'recorded_by_user_id',
+        'last_edited_by_user_id',
     ];
+
+    public const STATUS_CONFIRMED = 'confirmed';
 
     protected function casts(): array
     {
@@ -37,6 +41,11 @@ class LeavePosition extends Model
             'period_end' => 'date',
             'confirmation_recorded_at' => 'datetime',
         ];
+    }
+
+    public function isConfirmed(): bool
+    {
+        return $this->status === self::STATUS_CONFIRMED;
     }
 
     public function company(): BelongsTo

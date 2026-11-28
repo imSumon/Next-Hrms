@@ -19,6 +19,7 @@ class Employee extends Model
         'company_id',
         'employee_code',
         'display_name',
+        'department_id',
     ];
 
     public function company(): BelongsTo
@@ -26,8 +27,18 @@ class Employee extends Model
         return $this->belongsTo(Company::class);
     }
 
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class);
+    }
+
     public function episodes(): HasMany
     {
         return $this->hasMany(EmploymentEpisode::class);
+    }
+
+    public function employmentAssignments(): HasMany
+    {
+        return $this->hasMany(EmploymentAssignment::class);
     }
 }

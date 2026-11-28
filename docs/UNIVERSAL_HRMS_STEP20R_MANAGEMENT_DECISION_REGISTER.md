@@ -631,6 +631,171 @@ Those two actors are not the same fact as the named source. Naming either one is
 
 This entry does not sign BD-D01 through BD-D05, BD-D13, BD-D16, PUNCH-WITHDRAW, SEC-CORE-003, FY-BOUNDARY, SCOPE-01, D1–D6, or LEAVE-OPENING. It does not reopen AUD-01 through AUD-06. It does not start MySQL. No company is migration-approved.
 
+## 6L. LEAVE-CORE-01 — Leave balance confirmation
+
+Registration status: **APPROVED.** This is the named implementation milestone for leave balance confirmation only. It answers LEAVE-OPENING questions LO-01 to LO-04 for confirmation, adds the maker-checker decisions MC-01 to MC-04, and supersedes section 6G (G5 Option B) for confirmation only. Section 6G stays readable as the earlier decision. Sections 6E, 6I, and 6J are unchanged except that a confirmed position becomes readable as an approved balance.
+
+| Field | Content |
+| --- | --- |
+| Named milestone | LEAVE-CORE-01 — Leave Balance Confirmation |
+| LO-01 Authoritative opening figure | Confirm the HR-recorded opening amount with its evidence. No automatic entitlement formula and no legacy field mapping (`earned`, `prev_bal`, or any other stored field) |
+| LO-02 Operational leave period | A confirmed position requires explicit start and end dates. Overlapping confirmed periods for the same company, employee, and leave type are prohibited. A company leave-period setting (LEAVE-CONF-003) is not introduced |
+| LO-03 Movement arithmetic | Confirmed-balance arithmetic uses positive `credit` and `debit` movements. This does not authorize a universal movement-kind catalog. Movements on unconfirmed positions keep their recorded-statement direction |
+| LO-04 Confirmation responsibility | Confirmation requires a separate company-scoped `leave balance confirmer` grant (`leave_balance_confirmers`), granted and revoked only by the audited local command `hrms:authorize-leave-balance-confirmer`. Membership flags and job titles alone confer no authority. No grant is created automatically for any user |
+| MC-01 | Maker-checker separation is enforced. The confirmer must differ from the original recorder and from the last material editor of the position |
+| MC-02 | Only proposed positions may be confirmed. Excepted positions may not be confirmed |
+| MC-03 | Confirmed opening positions are immutable, including confirmation actor and time. Corrections require auditable credit or debit adjustments with a reason, or reversals |
+| MC-04 | Confirmation cutoff: a movement counts toward the confirmed available balance only when it is recorded after confirmation, determined under a lock on the position row. Pre-confirmation movements remain historical evidence and are not counted |
+| Bounded scope | Confirmation service, API, authorization, and confirmed-balance lookup; recorder and last-editor tracking; append-only movements with one reversal per movement, equal amount, opposite direction for credit/debit, and no reversal chains; database constraints and triggers for all of the above |
+| Explicit exclusions | Leave requests, approvals, reservations, deductions, half-day booking, and cancellation (LEAVE-CORE-02 onward); entitlement, accrual, carry-forward, expiry, and encashment; a company leave-period setting; payroll and attendance use; a role matrix, membership boolean, or permission screen; a confirmation UI; development, UAT, or production migration |
+| Gates that remain deferred | LEAVE-CORE-008; BD-D06; BD-D17; FY-BOUNDARY; SEC-CORE-003; LEAVE-CONF-003; amount unit and precision; whether a negative available balance is permitted |
+| Rationale | Employees must not submit leave against an unverified figure. A separately granted confirmer with maker-checker separation, immutable confirmed openings, and append-only movements makes every confirmed balance traceable to evidence, a recorder, a confirmer, and each later adjustment |
+| Management's actual decision | Approve LEAVE-CORE-01 with LO-01 to LO-04 and MC-01 to MC-04 as written above, the company-scoped confirmer grant, and the local audited grant and revoke command |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | Apply the migration to `proedge_new_hrms_test` only until a separate approval. Do not grant the confirmer role to any development user automatically. Report any new policy choice instead of inventing a rule |
+
+## 6M. LEAVE-CORE-02 — Leave application policy direction
+
+Registration status: **APPROVED as policy direction.** This entry does not authorize a migration or an implementation. The LEAVE-CORE-02 schema and design need a separate approval.
+
+| Field | Content |
+| --- | --- |
+| Named milestone | LEAVE-CORE-02 — Leave Application Foundation |
+| LR-01 Unit | The leave balance unit is days, with decimal precision |
+| LR-02 Increment | Phase 1 leave requests use 0.5-day increments |
+| LR-03 Balance limit | An ordinary leave request cannot exceed the available confirmed balance |
+| LR-04 Negative balances | Existing negative balances stay visible for reconciliation. Historical data is not silently modified |
+| LR-05 Reservation | Requested leave is reserved while approval is pending |
+| LR-06 Deduction | Leave is deducted only on final approval |
+| LR-07 Release | A reservation is released on rejection or withdrawal |
+| LR-08 Single effect | Double deductions and duplicate reservations are prevented |
+| LR-09 Approval levels | Each company configures one-level or two-level ordered approval |
+| LR-10 Final approval | A request is finally approved only after every required approval step is approved |
+| LR-11 Separation | Leave balance confirmation authority (section 6L) and leave approval authority stay separate |
+| LR-12 Submission gate | An employee cannot submit leave without a confirmed balance covering the requested dates |
+| LR-13 Half day | Half-day leave is included in Phase 1 |
+| Rationale | Leave must draw only on HR-confirmed balances, be reserved before approval so pending requests cannot overdraw a balance, and be deducted once on final approval through the auditable section 6L ledger. Ordered company-configured approval keeps the approval chain as data (APP-CORE-001, APP-CONF-001) rather than a fixed boss and grand-boss |
+| Scope | Leave requests, request day details, reservation and deduction, ordered approval steps and actions, company approval configuration, and leave approval grants, within the active company |
+| Explicit exclusions | Payroll calculation and paid or unpaid treatment (BD-D06); attendance day-result changes (ATT-LEAVE-01); entitlement, accrual, carry-forward, expiry, and encashment; reporting-line or department routing (SEC-CORE-003); development, UAT, or production migration |
+| Management's actual decision | Approve LR-01 to LR-13 as the LEAVE-CORE-02 policy direction |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | No migration is written or executed until the schema and design are separately approved. Open design questions are reported for decision, not resolved in code |
+
+## 6N. LEAVE-CORE-02 — Leave application design decisions
+
+Registration status: **APPROVED.** The LEAVE-CORE-02 design and schema are approved in principle with the decisions below. The migration is prepared and is not executed until a separate approval. This entry extends section 6M.
+
+| Field | Content |
+| --- | --- |
+| LD-01 Chargeable days | Company holidays, weekly offs, and published roster days off are excluded from leave deduction by default. Chargeable days follow the attendance schedule precedence: published roster entry, then working-day exception, holiday, weekly off, then the shift assignment. No sandwich rule in Phase 1 |
+| LD-02 Half day | Half-day requests are single-date only, first half or second half |
+| LD-03 Balance periods | A request crossing confirmed balance periods is refused. Separate applications are required |
+| LD-04 Submission | Employee self-service and authorized HR-assisted submission are supported, with the submitting actor and the employee recorded as distinct identities. HR-assisted submission requires its own company-scoped grant; the leave-position writer grant is not reused |
+| LD-05 Separation | Confirmer and approver grants stay separate. One user may hold both, but transaction-level maker-checker rules apply: an approver is never the submitter or the employee, and the level-2 approver differs from the level-1 approver |
+| LD-06 Queues | Approval queues are company-wide per level (level 1 and level 2) initially. Reporting-line and department routing wait for SEC-CORE-003 |
+| LD-07 Withdrawal and cancellation | Withdrawal of a pending request belongs to LEAVE-CORE-02. Cancellation of approved leave belongs to LEAVE-CORE-04 within Phase 1 and reverses the deduction through a new movement, never by changing a historical one |
+| LD-08 Backdating | Backdated applications are permitted only where the attendance period is not finalized, subject to normal validation |
+| LD-09 Leave type status | A withdrawn leave type blocks new applications. Existing requests stay valid historical records |
+| Technical safeguards | Zero-chargeable requests are refused. Chargeable dates and half-day slots are snapshotted at submission and not reinterpreted after roster or calendar changes. Final approval does not count the request's own reservation twice. Reservations and deductions are serialized by a lock on the confirmed position. Balance movements stay append-only. Submitter, employee, approvers, actions, reasons, and timestamps are recorded. Approvals are ordered. Company isolation uses composite foreign keys and application checks. Existing requests keep their approval-level snapshot when the company setting changes |
+| Rationale | Excluding non-working days with the attendance precedence keeps leave and attendance consistent. Snapshots keep each decision reproducible. Separate grants with per-transaction maker-checker keep authority traceable without forcing extra staff in small companies |
+| Phase 1 scope | LEAVE-CORE-02 delivers submission, reservation, ordered approval, rejection, pending withdrawal, and deduction on final approval. LEAVE-CORE-04 delivers approved-leave cancellation. ATT-LEAVE-01 delivers attendance integration |
+| Explicit exclusions | Sandwich rules; multi-day half-day requests; payroll and paid or unpaid treatment (BD-D06); attendance day-result changes; reporting-line routing; development, UAT, or production migration |
+| Management's actual decision | Approve LD-01 to LD-09, the technical safeguards, and the schema in principle: leave_approval_settings, leave_approvers, leave_requests, leave_request_days, leave_request_approvals, a nullable leave-request reference on leave movements, and the minimum HR-assisted submission grant |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | Prepare the forward-only migration without executing it. Report remaining policy conflicts before execution on `proedge_new_hrms_test` |
+
+## 6O. LEAVE-CORE-02 — Final migration decisions
+
+Registration status: **APPROVED.** Conditional approval of the LEAVE-CORE-02 migration (section 6N) with the decisions below. Execution is authorized on `proedge_new_hrms_test` only.
+
+| Field | Content |
+| --- | --- |
+| LF-01 Reservation protection | HR debit adjustments must not reduce the confirmed available balance below the days reserved by pending leave requests. Enforced in the database under the existing position lock. Applied when pending reservations exist; a debit on a position without pending reservations keeps the section 6L behavior, and negative-balance policy beyond LR-04 stays open |
+| LF-02 Working-day calendar | Leave requests require a resolvable working-day calendar through the attendance schedule and company calendar. If attendance setup is incomplete, an explicitly configured and authorized fallback calendar may be used; no default schedule is assumed and no calendar is invented. The fallback is not built in LEAVE-CORE-02 because it needs its own opt-in setting and authority; until then such requests are refused |
+| LF-03 Overlap | Overlap protection applies to active chargeable half-day slots. Non-chargeable dates may overlap between requests. Historical day rows are kept |
+| LF-04 Approval configuration | One- or two-level approval stays managed through an audited local command in this milestone. No settings screen |
+| Rationale | Reservations must stay covered by the confirmed balance until decided; leave chargeability must come from configured schedules, never assumptions |
+| Management's actual decision | Approve LF-01 to LF-04 and the conditional execution of `2026_11_07_093227_create_leave_application_foundation.php` on `proedge_new_hrms_test` |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | No development database migration. Stop if a new policy decision or migration dependency is required |
+
+## 6P. LEAVE-NEG-01 — Phase 1 negative-balance rule
+
+Registration status: **APPROVED.** This answers the negative-balance question left open by sections 6L and 6O (LF-01).
+
+| Field | Content |
+| --- | --- |
+| NB-01 | Ordinary leave requests cannot create a negative available balance |
+| NB-02 | Authorized HR adjustments may produce a negative ledger balance when no pending reservation is compromised |
+| NB-03 | Pending reservations always stay protected |
+| NB-04 | Every adjustment requires a reason, authorization (the leave-position writer grant), and an audit event |
+| NB-05 | Existing negative balances stay visible and block new leave requests until they are reconciled |
+| Implementation note | Already enforced by the LEAVE-CORE-01 and LEAVE-CORE-02 schema: requests must fit the available balance after pending reservations; a confirmed-position debit is refused only when it would cut into pending reservations; confirmed-position movements require a reason and are audited. No schema change is needed |
+| Rationale | HR must be able to record real corrections, including over-use, without hiding them, while employees can never overdraw and approved-pending requests are never undermined |
+| Management's actual decision | Approve NB-01 to NB-05 |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | None |
+
+## 6Q. LEAVE-CORE-04 — Approved leave cancellation
+
+Registration status: **APPROVED.** The LEAVE-CORE-04 design is approved with the decisions below. The migration is prepared and is not executed until a separate approval.
+
+| Field | Content |
+| --- | --- |
+| Policy direction | Pending leave keeps the withdrawal workflow. An employee, or an authorized HR-assisted submitter on the employee's behalf with distinct identities, may request cancellation of approved leave with a reason. Cancellation does not change the approved leave until a separately granted cancellation reviewer approves it. Approved cancellation reverses the original deduction exactly once and releases the leave-day slots; rejected cancellation changes nothing. Cancellation is blocked where any affected attendance period is finalized. Attendance results are not recalculated automatically. Partial cancellation is deferred to Phase 2 |
+| LC-01 Withdrawal | The employee or the original authorized requester may withdraw a pending cancellation request, with a reason and audit |
+| LC-02 Combined grants | Combined leave-related grants are permitted, subject to transaction-level maker-checker controls |
+| LC-03 Reviewer eligibility | Original leave approvers may review a cancellation unless they are the cancellation requester or the employee |
+| LC-04 Past leave | Past approved leave may be cancelled if the affected attendance periods are not finalized |
+| LC-05 Attendance impact | An attendance-impact snapshot is stored now and treated as pending review, not as completed recalculation. A dedicated recalculation-impact mechanism is implemented during ATT-LEAVE-01 |
+| LC-06 Historical leave | Leave-type withdrawal or expiry of the original balance period does not prevent cancellation of historical approved leave |
+| Rationale | Cancellation must be reviewable by someone other than the requester, must restore the balance through the append-only ledger rather than by editing history, and must never disturb finalized attendance or payroll |
+| Scope | Cancellation requests, withdrawal and review; the cancellation reviewer grant; the cancelled leave state; exactly-once reversal; slot release; attendance-impact snapshot; protection against concurrent attendance finalization |
+| Explicit exclusions | Partial cancellation; automatic attendance recalculation; the ATT-LEAVE-01 impact mechanism; payroll changes; development, UAT, or production migration |
+| Management's actual decision | Approve LC-01 to LC-06, the policy direction, and the implementation safeguards for LEAVE-CORE-04 |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | Prepare the forward-only migration without executing it. Preserve all LEAVE-CORE-01 and LEAVE-CORE-02 database guarantees |
+
+## 6R. ATT-LEAVE-01 — Approved leave in attendance
+
+Registration status: **APPROVED FOR PHASE 1 (conditional).** AL-01 to AL-19 are final for the ATT-LEAVE-01 design. The migration may be prepared; its execution on any database needs a separate approval.
+
+| Field | Content |
+| --- | --- |
+| AL-01 Status mapping | Full-day and half-day attendance codes are mapped separately per leave type. Worked-half incomplete, late and early indicators stay independent of the leave code |
+| AL-02 Half-day split | The half-day split is configured explicitly per shift version. No assumed midpoint and no fixed global boundary. The split supports overnight shifts |
+| AL-03 Worked portion | Existing grace and early-leave thresholds apply to the worked portion, measured against its actual start or end boundary |
+| AL-04 Punches on full-day leave | Full-day approved leave takes precedence over punches. Punches stay stored and create a reviewable conflict |
+| AL-05 Corrections | Existing approved attendance corrections are preserved and never silently overwritten. A conflicting recalculation requires authorized resolution |
+| AL-06 Schedule changes | Attendance follows the current effective schedule. The original leave chargeability snapshot stays unchanged. Mismatches are flagged |
+| AL-07 Payroll handoff | The payroll handoff receives a separate leave attendance class and fractional leave-day equivalents. Paid or unpaid payroll treatment stays out of scope (BD-D06) |
+| AL-08 Legacy roster windows | The legacy VTL roster-window mode supports leave using its stored window and an authorized split boundary |
+| AL-09 Missing mapping | A missing required leave status mapping blocks calculation of the affected employee-day with an actionable error |
+| AL-10 Impact tracking | Cancellation impact snapshots stay historical (LC-05). Dedicated impact rows track pending recalculation work |
+| AL-11 Correction conflicts | A dedicated company-scoped action grant resolves conflicts between approved leave and an approved attendance correction. Outcomes are Keep Correction or Supersede Correction, both audited with a mandatory reason |
+| AL-12 Split configuration | The half-day split is configured on a new effective-dated shift version. Historical shift versions stay immutable |
+| AL-13 VTL half day | Legacy roster-window arrival and departure checks use the worked portion's split boundary and the existing applicable roster-window allowances. Legacy semantics are verified before implementation |
+| AL-14 Punch selection | Punches are collected within the existing full shift window; punches are selected for the worked portion only, and punches inside the leave half are not treated as worked-half attendance |
+| AL-15 Finalization | Unresolved leave impacts block attendance period finalization |
+| AL-16 Punches on full-day leave | Punches during full-day approved leave produce a review warning, not a finalization blocker |
+| AL-17 Snapshot mismatches | Leave and calendar snapshot mismatches produce review warnings, not automatic balance changes |
+| AL-18 Handoff | Distinct leave and half-leave attendance classes, integer half-day units, and arithmetically consistent handoff reconciliation. No payroll payment policy change |
+| AL-19 Missing-punch references | Approved missing-punch references are preserved on full-day leave days; the leave status wins, with review visibility |
+| Scope | Status mapping per leave type; half-day split on shift versions; full-day and half-day leave in the shared day evaluation, batch processing and recalculation; leave references on result versions; leave impact rows and correction-conflict resolution; review warnings; finalization blocker; leave and half-leave handoff classes and units; payroll intake inputs in half-day units |
+| Phase 2 exclusions | Partial cancellation; paid or unpaid leave treatment and any pay calculation (BD-D06); overtime; hourly leave; automatic recalculation; multi-day half-day requests; reporting-line routing |
+| Safeguards | Raw punches and earlier result versions are preserved; finalized attendance is never overwritten; existing results are not recalculated automatically; approved-correction protection stays; one shared evaluation path serves calculation, batch processing and recalculation; impact rows resolve only after a successful recalculation against the relevant leave state; impact creation and resolution are idempotent and concurrency-safe; company isolation and audit are preserved; no payroll payment or deduction rule is introduced; half-day leave is not double-counted; historical leave references and status-code snapshots are kept; attendance for employees without approved leave is unchanged |
+| Rationale | Leave must appear in attendance through the same calculation used everywhere else, traceable to the approved request, without losing punches, corrections or finalized history, and without deciding pay |
+| Approver name/role | Anisur Rahman / Product Owner/CTO |
+| Approval date | 2026-11-07 |
+| Conditions or exceptions | Conditional Phase 1 approval. The migration is prepared and not executed; execution on `proedge_new_hrms_test` needs a separate approval. The development database is not migrated |
+| Implementation status | Migration executed on `proedge_new_hrms_test` only (2026-11-07, after backup). Phase 1 implemented except AL-13: legacy VTL half-day leave is refused because the legacy system stores half-day leave (`half_day`, `which_half`) but its attendance module never reads it, so no legacy worked-half rule exists to verify. VTL full-day leave is supported. AL-13 needs a management decision on the VTL worked-half rule |
+
 ## 7. Management meeting checklist
 
 Use this in the meeting. Write the result into the blank fields above. A verbal agreement is not an approval until the approver name and the date are filled.
@@ -667,10 +832,17 @@ Use this in the meeting. Write the result into the blank fields above. A verbal 
 - G7 Leave-Position Recording Engine (L2), approved 2026-10-18 by Anisur Rahman, Owner. This is the named bounded recording milestone only. It does not sign LEAVE-OPENING or authorize approved-balance use, booking, payroll, attendance, migration, or release.
 - G7-UI Leave-Position Recording Operator UI (L2), approved 2026-10-18 by Anisur Rahman / Product Owner/CTO. This authorizes only the named Operator UI. It does not overwrite section 6I and does not sign LEAVE-OPENING.
 - Immutable Punch Recording Engine (L2), approved 2026-10-18 by Anisur Rahman / Product Owner/CTO. This authorizes only the bounded engine in section 6K. It does not overwrite sections 6I or 6J. It does not sign PUNCH-WITHDRAW or any other unsigned attendance policy. The unresolved prerequisites in section 6K stay unresolved. It is not implemented by this documentation change.
+- LEAVE-CORE-01 Leave Balance Confirmation, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO (section 6L). It records LO-01 to LO-04 and MC-01 to MC-04 for confirmation and supersedes section 6G for confirmation only. Leave requests, approvals, deductions, amount unit and precision, and negative-balance policy stay outside it.
+- LEAVE-CORE-02 leave application policy direction LR-01 to LR-13, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO (section 6M). It answers the amount unit, half-day increment, and negative-balance questions left open by section 6L. It does not authorize a migration or an implementation.
+- LEAVE-CORE-02 design decisions LD-01 to LD-09 and the schema in principle, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO (section 6N). The migration is prepared and not executed.
+- LEAVE-CORE-02 final migration decisions LF-01 to LF-04, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO (section 6O). Execution authorized on the test database only.
+- LEAVE-NEG-01 Phase 1 negative-balance rule NB-01 to NB-05, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO (section 6P). Matches the enforced schema; no change needed.
+- LEAVE-CORE-04 approved leave cancellation LC-01 to LC-06, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO (section 6Q). Applied to the test database only.
+- ATT-LEAVE-01 approved leave in attendance AL-01 to AL-19, approved 2026-11-07 by Anisur Rahman / Product Owner/CTO for Phase 1 (section 6R). Applied to the test database only; AL-13 (VTL half day) is blocked on evidence.
 
 ### Awaiting approval
 
-D1, D2, D3, the D4 group hold, D6, BD-D01, BD-D02, BD-D03, BD-D04, BD-D05, BD-D06, BD-D08 through BD-D14, BD-D16, BD-D17, BD-D18, FY-BOUNDARY, LEAVE-OPENING, and the punch-withdrawal procedure.
+D1, D2, D3, the D4 group hold, D6, BD-D01, BD-D02, BD-D03, BD-D04, BD-D05, BD-D06, BD-D08 through BD-D14, BD-D16, BD-D17, BD-D18, FY-BOUNDARY, LEAVE-OPENING beyond the confirmation answers recorded in section 6L (adjustment and encashment reconciliation, leave-period setting, legacy loads), and the punch-withdrawal procedure.
 
 BD-D01, BD-D04, BD-D05, and BD-D06 stay unsigned. No grace value, late-minute starting point, early-out pay rule, or paid-leave list is selected.
 

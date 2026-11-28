@@ -20,8 +20,17 @@ export type AttendanceDaySummary = {
   early_seconds: number | null;
   selected_in_event_id: string | null;
   selected_out_event_id: string | null;
+  /** ATT-CALC-LOGIC-03: the unresolved lone punch; never also a selected side. */
+  unclassified_event_id?: string | null;
+  single_punch_basis?: SinglePunchBasis | null;
   generation_kind: string | null;
 };
+
+/** ATT-CALC-LOGIC-03: how the side of a lone punch was decided; null when not a single-punch day under by_shift_position. */
+export type SinglePunchBasis = 'position_in' | 'position_out' | 'unclassified' | 'out_by_approved_in' | 'in_by_approved_out';
+
+/** ATT-CALC-LOGIC-03: company single-punch rule; treat_as_in is the default and the existing behaviour. */
+export type SinglePunchRule = 'treat_as_in' | 'by_shift_position';
 
 export type AttendanceDayVersion = {
   id: string;
@@ -34,6 +43,8 @@ export type AttendanceDayVersion = {
   shift_version_id: string | null;
   selected_in_event_id: string | null;
   selected_out_event_id: string | null;
+  unclassified_event_id?: string | null;
+  single_punch_basis?: SinglePunchBasis | null;
   override_in_at: string | null;
   override_out_at: string | null;
   override_in_request_id: string | null;
@@ -224,6 +235,9 @@ export type AttendanceDashboard = {
     | 'incomplete'
     | 'non_working'
     | 'other_status'
+    | 'leave'
+    | 'half_day_leave'
+    | 'half_day_leave_incomplete'
     | 'late'
     | 'late_not_calculated'
     | 'early_departure'
@@ -278,6 +292,158 @@ export function fetchAttendanceDashboard(date: string | null, signal?: AbortSign
 
 export function fetchDeviceLogPreview(from: string, to: string, signal?: AbortSignal): Promise<AttendanceReadResult<DeviceLogPreview>> {
   return readJson(`/api/attendance/device-log/preview?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, signal);
+}
+
+export type AttendanceSetupPolicy = {
+  id: string;
+  timezone: string;
+  grace_seconds: number | null;
+  late_measured_from: 'shift_start' | 'grace_end' | null;
+  early_threshold_seconds: number | null;
+  present_status_code: string | null;
+  incomplete_status_code: string | null;
+  holiday_status_code: string | null;
+  holiday_attended_status_code: string | null;
+  shift_winner: string;
+  punch_selection: string;
+  /** ATT-WINDOW-02B-3A: true once attendance has been calculated for the company; the timezone can then no longer change. */
+  timezone_locked?: boolean;
+  /** ATT-WINDOW-02B-3C-2: read-only here; setup has no contract that changes these four. */
+  non_working_status_code?: string | null;
+  non_working_attended_status_code?: string | null;
+  /** '' when no correction is allowed; 'status_code' when HR may correct the status. */
+  correction_fields?: string;
+  missing_punch_requests?: boolean;
+  /** ATT-CALC-LOGIC-03: no UI control yet. */
+  single_punch_rule?: SinglePunchRule;
+};
+
+/** ATT-WINDOW-02B-1/3A: one effective-dated company Attendance Punch Time Range. Times are HH:MM:SS. */
+export type PunchWindowDefaultRow = {
+  id: string;
+  opens_at: string;
+  closes_at: string;
+  closes_next_day: boolean;
+  effective_from: string | null;
+  effective_to: string | null;
+  created_by_user_id: string;
+  /** History rows only (GET /api/attendance/setup). */
+  created_at?: string | null;
+  /** History rows only; null when the creator has no name. */
+  created_by_name?: string | null;
+};
+
+export type AttendanceSetupShiftVersion = {
+  id: string;
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  effective_from: string | null;
+  effective_to: string | null;
+  half_split_minutes?: number | null;
+  /** Shift-Specific Punch Time: minutes before the shift start. Null uses the company range. */
+  punch_before_start_minutes?: number | null;
+  /** Shift-Specific Punch Time: minutes after the shift end. Null uses the company range. */
+  punch_after_end_minutes?: number | null;
+  used_by_results: boolean;
+};
+
+export type LeaveStatusCodeRow = {
+  leave_type_id: string;
+  leave_type_name: string;
+  full_day_status_code: string | null;
+  half_day_status_code: string | null;
+};
+
+export type AttendanceSetup = {
+  company_name: string;
+  policy: AttendanceSetupPolicy | null;
+  shifts: Array<{ id: string; name: string; versions: AttendanceSetupShiftVersion[] }>;
+  default_assignments: Array<{ employee_id: string; employee_code: string | null; display_name: string | null; shift_id: string; shift_name: string | null }>;
+  leave_status_codes?: LeaveStatusCodeRow[];
+  combined_leave_status_code?: string | null;
+  /** ATT-WINDOW-02B-1: effective-dated company Attendance Punch Time Range history, oldest first. */
+  punch_window_defaults?: PunchWindowDefaultRow[];
+};
+
+export type AttendancePolicyInput = {
+  timezone: string;
+  grace_seconds: string;
+  late_measured_from: string;
+  early_threshold_seconds: string;
+  present_status_code: string;
+  incomplete_status_code: string;
+  holiday_status_code: string;
+  holiday_attended_status_code: string;
+  /** ATT-CALC-LOGIC-03 (D5): optional; when omitted the stored rule is kept. */
+  single_punch_rule?: SinglePunchRule;
+};
+
+export type ShiftVersionInput = {
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  effective_from: string;
+  effective_to: string;
+  half_split_minutes?: string;
+  /** Optional Shift-Specific Punch Time; omitted or empty keeps the company range. */
+  punch_before_start_minutes?: string;
+  punch_after_end_minutes?: string;
+};
+
+export function fetchAttendanceSetup(signal?: AbortSignal): Promise<AttendanceReadResult<AttendanceSetup>> {
+  return readJson('/api/attendance/setup', signal);
+}
+export function saveAttendancePolicy(input: AttendancePolicyInput): Promise<AttendanceWriteResult<AttendanceSetup>> {
+  return writeJson('/api/attendance/setup/policy', input, 'PUT');
+}
+
+export function createShift(name: string): Promise<AttendanceWriteResult<AttendanceSetup>> {
+  return writeJson('/api/attendance/setup/shifts', { name });
+}
+
+export function addShiftVersion(shiftId: string, input: ShiftVersionInput): Promise<AttendanceWriteResult<AttendanceSetup>> {
+  return writeJson(`/api/attendance/setup/shifts/${shiftId}/versions`, input);
+}
+
+export function assignDefaultShift(employeeId: string, shiftId: string): Promise<AttendanceWriteResult<AttendanceSetup>> {
+  return writeJson(`/api/attendance/setup/assignments/${employeeId}`, { shift_id: shiftId }, 'PUT');
+}
+
+export function saveLeaveStatusCode(leaveTypeId: string, fullDayStatusCode: string, halfDayStatusCode: string): Promise<AttendanceWriteResult<AttendanceSetup>> {
+  return writeJson(`/api/attendance/setup/leave-status-codes/${leaveTypeId}`, { full_day_status_code: fullDayStatusCode, half_day_status_code: halfDayStatusCode }, 'PUT');
+}
+
+export function saveCombinedLeaveStatusCode(code: string): Promise<AttendanceWriteResult<AttendanceSetup>> {
+  return writeJson('/api/attendance/setup/combined-leave-status-code', { combined_leave_status_code: code }, 'PUT');
+}
+
+export type LeaveImpactRow = {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string | null;
+  work_date: string;
+  leave_request_id: string;
+  leave_type_name: string | null;
+  leave_state: string | null;
+  source: 'leave_approved' | 'leave_cancelled';
+  state: 'pending' | 'resolved' | 'correction_kept' | 'superseded';
+  blocked_by_correction: boolean;
+  flagged_version_id: string;
+  current_version_id: string | null;
+  resolution_kind: string | null;
+  resolved_version_id: string | null;
+  resolution_reason: string | null;
+  resolved_at: string | null;
+};
+
+export function fetchLeaveImpacts(signal?: AbortSignal): Promise<AttendanceReadResult<{ impacts: LeaveImpactRow[]; can_resolve_conflicts: boolean }>> {
+  return readJson('/api/attendance/leave-impacts', signal);
+}
+
+export function resolveLeaveImpact(impactId: string, outcome: 'keep-correction' | 'supersede-correction', reason: string): Promise<AttendanceWriteResult<{ impact: LeaveImpactRow }>> {
+  return writeJson(`/api/attendance/leave-impacts/${impactId}/${outcome}`, { reason });
 }
 
 export type PunchIdentityRow = {
@@ -365,22 +531,45 @@ export type AttendanceReportEmployee = {
   incomplete: number;
   non_working: number;
   other: number;
+  leave?: number;
+  half_leave?: number;
+  leave_half_units?: number;
+  half_leave_incomplete?: number;
   late_seconds: number;
   corrected: number;
+};
+
+export type UnclassifiedPunchRow = {
+  employee_id: string;
+  employee_code: string | null;
+  work_date: string;
+  unclassified_event_id: string;
+  status_code: string | null;
+  generation_kind: string;
+  blocking: boolean;
 };
 
 export type AttendanceReport = {
   from: string;
   to: string;
   employees: AttendanceReportEmployee[];
-  totals: Record<'expected' | 'processed' | 'present' | 'incomplete' | 'non_working' | 'other' | 'late_seconds', number>;
+  totals: Record<'expected' | 'processed' | 'present' | 'incomplete' | 'non_working' | 'other' | 'late_seconds', number> & Partial<Record<'leave' | 'half_leave' | 'leave_half_units' | 'half_leave_incomplete', number>>;
+  leave_review?: Array<{ kind: 'punches_on_full_day_leave' | 'leave_on_non_working_day' | 'leave_reference_not_effective'; employee_id: string; employee_code?: string | null; work_date: string; leave_request_id: string | null; status_code: string | null; day_kind?: string | null }>;
+  pending_leave_impacts?: LeaveImpactRow[];
   reconciled: boolean;
-  exceptions: Array<{ employee_id: string; employee_code: string | null; work_date: string; status_code: string | null; incomplete: boolean; missing: string }>;
+  /** missing: 'in' | 'out' | 'in_and_out' | 'unclassified' | 'none' (ATT-CALC-LOGIC-05); kept as string for older values. */
+  exceptions: Array<{ employee_id: string; employee_code: string | null; work_date: string; status_code: string | null; incomplete: boolean; missing: string; unclassified_event_id?: string | null }>;
   missing_results: Array<{ employee_id: string; employee_code: string | null; work_date: string }>;
+  non_working_attendance_review?: Array<{ employee_id: string; employee_code: string | null; work_date: string; day_kind: string; status_code: string | null; override_in_request_id?: string | null }>;
+  non_working_correction_review?: Array<{ employee_id: string; employee_code: string | null; work_date: string; day_kind: string | null; status_code: string | null; correction_id: string | null; approved_non_working_outcome: 'worked' | 'not_worked' | 'unspecified' | null; punch_evidence: boolean; treated_as_worked: boolean; warning: string | null }>;
   pending_corrections: Array<{ id: string; employee_id: string; work_date: string }>;
   pending_missing_punch_requests: Array<{ id: string; employee_id: string; work_date: string; punch_side: string }>;
   missing_punch_conflicts: Array<{ employee_id: string; work_date: string; punch_sides: string[] }>;
   unprocessed_punches: Array<{ employee_id: string; work_date: string; event_count: number }>;
+  /** ATT-CALC-LOGIC-05: current versions whose single punch is unclassified; blocking is false only for an approved correction. */
+  unclassified_punches?: UnclassifiedPunchRow[];
+  /** ATT-CALC-UAT-09: submitted punch attributions touching the range; they block finalization. */
+  pending_punch_attributions?: PunchAttributionRow[];
   raw_event_count: number;
   selected_event_count: number;
 };
@@ -406,12 +595,15 @@ export type PayrollHandoffHeader = {
   incomplete_count: number;
   non_working_count: number;
   other_status_count: number;
+  leave_count?: number;
+  half_leave_count?: number;
+  leave_half_units_total?: number;
   late_seconds_total: number;
 };
 
 export type PayrollHandoff = PayrollHandoffHeader & {
   created?: boolean;
-  lines: Array<{ employee_id: string; work_date: string; result_version_id: string; day_class: string; status_code: string | null; incomplete: boolean; late_seconds: number | null; early_seconds: number | null }>;
+  lines: Array<{ employee_id: string; work_date: string; result_version_id: string; day_class: string; status_code: string | null; incomplete: boolean; late_seconds: number | null; early_seconds: number | null; leave_half_units?: number; leave_request_id?: string | null }>;
 };
 
 export type AttendancePeriodDetail = {
@@ -449,6 +641,63 @@ export async function importPunchLog(sourceName: string, mode: 'preview' | 'comm
   } catch {
     return { status: 'error', message: saveErrorMessage };
   }
+}
+
+/** ATT-CALC-UAT-09: one punch attribution as returned by the backend (PunchAttributionRegistry::row). */
+export type PunchAttributionRow = {
+  id: string;
+  employee_id: string;
+  punch_event_id: string;
+  earlier_work_date: string | null;
+  later_work_date: string | null;
+  selected_work_date: string | null;
+  state: 'submitted' | 'approved' | 'rejected';
+  reason: string;
+  evidence: string;
+  requested_by_user_id: string;
+  /** ATT-CALC-UAT-19: the requester's name, or null when unavailable. */
+  requested_by_name: string | null;
+  requested_at: string | null;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+};
+
+/** ATT-CALC-UAT-09: one overlapping electronic punch with both server-computed candidate dates. */
+export type PunchOverlapRow = {
+  punch_event_id: string;
+  /** ISO date-time in the company timezone. */
+  event_at: string;
+  employee_id: string;
+  employee_code: string | null;
+  display_name: string | null;
+  earlier_work_date: string;
+  later_work_date: string;
+  /** The open (submitted) or approved attribution, or null when unresolved. */
+  attribution: PunchAttributionRow | null;
+};
+
+/** Read-only: overlapping punches on dates in the range (punch-recording writers). */
+export function fetchPunchOverlaps(from: string, to: string, signal?: AbortSignal): Promise<AttendanceReadResult<{ company_name: string; data: PunchOverlapRow[] }>> {
+  return readJson(`/api/attendance/punch-attributions/overlaps?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, signal);
+}
+
+/**
+ * Submit an attribution for independent review. Only the punch, the chosen
+ * server-provided date, the reason and the evidence are sent; the company,
+ * employee and candidate dates are always decided by the server.
+ */
+export function submitPunchAttribution(punchEventId: string, selectedWorkDate: string, reason: string, evidence: string): Promise<AttendanceWriteResult<PunchAttributionRow>> {
+  return writeJson('/api/attendance/punch-attributions', {
+    punch_event_id: punchEventId,
+    selected_work_date: selectedWorkDate,
+    reason,
+    evidence,
+  });
+}
+
+/** Independent decision (review_punch_attribution grant); never by the requester. */
+export function decidePunchAttribution(attributionId: string, decision: 'approved' | 'rejected'): Promise<AttendanceWriteResult<PunchAttributionRow>> {
+  return writeJson(`/api/attendance/punch-attributions/${encodeURIComponent(attributionId)}/decision`, { decision });
 }
 
 export function fetchAttendanceReport(from: string, to: string, signal?: AbortSignal): Promise<AttendanceReadResult<AttendanceReport & { company_name: string }>> {
@@ -517,11 +766,11 @@ async function readJson<T>(path: string, signal?: AbortSignal): Promise<Attendan
   }
 }
 
-async function writeJson<T>(path: string, body: Record<string, unknown>): Promise<AttendanceWriteResult<T>> {
+async function writeJson<T>(path: string, body: Record<string, unknown>, method: 'POST' | 'PUT' = 'POST'): Promise<AttendanceWriteResult<T>> {
   let response: Response;
   try {
     response = await fetch(path, {
-      method: 'POST',
+      method,
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',

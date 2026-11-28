@@ -178,6 +178,9 @@ class AttendancePeriodController extends Controller
             'incomplete_count' => $handoff->incomplete_count,
             'non_working_count' => $handoff->non_working_count,
             'other_status_count' => $handoff->other_status_count,
+            'leave_count' => (int) $handoff->leave_count,
+            'half_leave_count' => (int) $handoff->half_leave_count,
+            'leave_half_units_total' => (int) $handoff->leave_half_units_total,
             'late_seconds_total' => $handoff->late_seconds_total,
         ];
     }
@@ -204,6 +207,8 @@ class AttendancePeriodController extends Controller
                 'incomplete' => $line->incomplete,
                 'late_seconds' => $line->late_seconds,
                 'early_seconds' => $line->early_seconds,
+                'leave_half_units' => (int) $line->leave_half_units,
+                'leave_request_id' => $line->leave_request_id,
             ])->values()->all(),
         ];
     }

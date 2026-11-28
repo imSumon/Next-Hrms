@@ -30,6 +30,7 @@ class UpdateOrganizationMasterRequest extends FormRequest
             'company_id' => ['prohibited'],
             'id' => ['prohibited'],
             'code' => ['prohibited'],
+            'branch_id' => ['prohibited'],
             'name' => ['required', 'string', 'regex:/\S/u'],
             'status' => ['required', 'string', 'in:Active,withdrawn'],
         ];
@@ -44,6 +45,7 @@ class UpdateOrganizationMasterRequest extends FormRequest
             'company_id.prohibited' => 'The company is taken from the signed-in company context, not from the form.',
             'id.prohibited' => 'The record identity cannot be changed.',
             'code.prohibited' => 'The code cannot be changed.',
+            'branch_id.prohibited' => 'A unit cannot be moved to another branch.',
             'name.required' => 'Name is required.',
             'status.required' => 'Status must be Active or withdrawn.',
             'status.in' => 'Status must be Active or withdrawn.',

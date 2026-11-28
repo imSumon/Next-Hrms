@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Attendance\AttendanceDayProcessor;
+use App\Attendance\AttendanceLocks;
 use App\Models\AttendanceDayResultVersion;
 use App\Models\AttendancePayrollActionGrant;
 use App\Models\AttendancePayrollHandoff;
 use App\Models\AttendancePayrollHandoffLine;
+use App\Models\AttendancePeriod;
 use App\Models\AttendancePeriodEvent;
 use App\Models\AttendancePolicy;
 use App\Models\Company;
@@ -19,6 +21,8 @@ use App\Models\ShiftAssignmentCandidate;
 use App\Models\ShiftVersion;
 use App\Models\User;
 use App\Punch\PunchRecordingRegistry;
+use App\Tenancy\CompanyContext;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -105,7 +109,7 @@ class AttendanceMarginAndPeriodTest extends EmployeeDatabaseTestCase
             'status_code' => 'SL',
             'reason' => 'Synthetic approved leave',
         ])->assertCreated();
-        $this->postJson('/api/attendance/corrections/'.$correction->json('id').'/decision', ['decision' => 'approved'])->assertOk();
+        $this->decideAsAnotherWriter($company['company'], $correction->json('id'), 'approved');
 
         $this->postJson('/api/attendance/day-results', ['employee_id' => $employee->id, 'work_date' => '2026-09-02'])
             ->assertStatus(422)
@@ -150,7 +154,7 @@ class AttendanceMarginAndPeriodTest extends EmployeeDatabaseTestCase
         $this->postJson('/api/attendance/periods/'.$periodId.'/finalize')
             ->assertStatus(422)
             ->assertJsonPath('errors.period_state.0', '1 corrections are still waiting for a decision.');
-        $this->postJson('/api/attendance/corrections/'.$pending->json('id').'/decision', ['decision' => 'rejected'])->assertOk();
+        $this->decideAsAnotherWriter($company['company'], $pending->json('id'), 'rejected');
 
         $report = $this->getJson('/api/attendance/report?from=2026-09-01&to=2026-09-02')->assertOk();
         $this->assertTrue($report->json('reconciled'));
@@ -244,10 +248,191 @@ class AttendanceMarginAndPeriodTest extends EmployeeDatabaseTestCase
         $this->assertNotSame($own['company']->id, $other['company']->id);
     }
 
+    public function test_period_close_and_attendance_writes_exclude_each_other_across_sessions(): void
+    {
+        $company = $this->windowCompany('Harbor Period Lock');
+        $shift = $this->shift($company['company'], '09:00:59', '17:30:00');
+        $employee = $this->employee($company['company'], 'SYN-LOCK-1');
+        $this->rosterDay($company['company'], $employee, $shift, '2026-09-03', 'W');
+        $key = AttendanceLocks::periodKey($company['company']->id);
+
+        // A second, genuinely independent PostgreSQL session on the same test database.
+        // It only issues pg_try_* advisory lock probes, so it writes no rows.
+        config(['database.connections.pgsql_lock_probe' => config('database.connections.pgsql')]);
+        $probe = DB::connection('pgsql_lock_probe');
+        try {
+            $this->assertSame('proedge_new_hrms_test', $probe->selectOne('select current_database() as name')->name);
+            $this->assertNotSame(
+                DB::selectOne('select pg_backend_pid() as pid')->pid,
+                $probe->selectOne('select pg_backend_pid() as pid')->pid,
+            );
+            $this->assertTrue($this->probeTry($probe, 'pg_try_advisory_xact_lock', $key), 'Nothing should hold the period lock before any write.');
+
+            // Punch recording is an attendance input writer too (FIX1a): it takes the shared lock,
+            // which stays held until this test's transaction ends.
+            $this->punch($company['company'], $employee, '2026-09-03T09:00:00+06:00');
+            $this->punch($company['company'], $employee, '2026-09-03T17:40:00+06:00');
+            $this->assertFalse($this->probeTry($probe, 'pg_try_advisory_xact_lock', $key), 'Finalization must wait for an in-flight punch write.');
+
+            // A real result write holds the shared lock until its (test) transaction ends. The punches
+            // above already hold the key, so the SQL order attributes the lock to the result write itself.
+            $result = $this->recordWrite($probe, $key, fn () => $this->postJson('/api/attendance/day-results', ['employee_id' => $employee->id, 'work_date' => '2026-09-03'])->assertCreated());
+            $this->assertFalse($result['probe'], 'Finalization must wait for an in-flight result write.');
+            $this->assertLockedBeforeWrite($result, 'insert into "attendance_day_result_versions"');
+            $this->assertFalse($this->probeTry($probe, 'pg_try_advisory_xact_lock', $key), 'Finalization must wait for an in-flight result write.');
+            $this->assertTrue($this->probeTry($probe, 'pg_try_advisory_xact_lock_shared', $key), 'Result writers must not block each other.');
+
+            // Inserted directly so open()'s own exclusive lock does not mask the writer's shared lock above.
+            $period = AttendancePeriod::query()->create([
+                'company_id' => $company['company']->id,
+                'period_start' => '2026-09-03',
+                'period_end' => '2026-09-03',
+                'period_state' => 'open',
+            ]);
+            $this->postJson('/api/attendance/periods/'.$period->id.'/finalize')->assertOk();
+            $this->assertFalse($this->probeTry($probe, 'pg_try_advisory_xact_lock_shared', $key), 'Result writers must wait for an in-flight finalization.');
+
+            $versionsBefore = AttendanceDayResultVersion::query()->where('company_id', $company['company']->id)->count();
+            $this->postJson('/api/attendance/day-results', ['employee_id' => $employee->id, 'work_date' => '2026-09-03'])
+                ->assertStatus(422)
+                ->assertJsonPath('errors.work_date.0', 'This attendance period is finalized. Reopen it before changing results.');
+            $this->assertSame($versionsBefore, AttendanceDayResultVersion::query()->where('company_id', $company['company']->id)->count());
+        } finally {
+            DB::purge('pgsql_lock_probe');
+        }
+    }
+
+    public function test_exception_submissions_hold_the_period_lock_until_the_pending_item_is_written(): void
+    {
+        $company = $this->windowCompany('Harbor Submission Lock', ['correction_fields' => 'status_code', 'missing_punch_requests' => true]);
+        $shift = $this->shift($company['company'], '09:00:59', '17:30:00');
+        $employee = $this->employee($company['company'], 'SYN-SUB-1');
+        $this->rosterDay($company['company'], $employee, $shift, '2026-09-03', 'W');
+        $this->rosterDay($company['company'], $employee, $shift, '2026-09-04', 'W');
+        $this->punch($company['company'], $employee, '2026-09-03T09:00:00+06:00');
+        $this->punch($company['company'], $employee, '2026-09-04T09:00:00+06:00');
+        foreach (['2026-09-03', '2026-09-04'] as $date) {
+            $this->postJson('/api/attendance/day-results', ['employee_id' => $employee->id, 'work_date' => $date])->assertCreated();
+        }
+        $key = AttendanceLocks::periodKey($company['company']->id);
+
+        config(['database.connections.pgsql_lock_probe' => config('database.connections.pgsql')]);
+        $probe = DB::connection('pgsql_lock_probe');
+        try {
+            $this->assertSame('proedge_new_hrms_test', $probe->selectOne('select current_database() as name')->name);
+            // The day calculations above already hold the shared key in this test transaction, so the
+            // probe alone cannot attribute the lock; the SQL order below attributes it to each submission.
+            $correction = $this->recordWrite($probe, $key, fn () => $this->postJson('/api/attendance/corrections', [
+                'employee_id' => $employee->id, 'work_date' => '2026-09-03', 'status_code' => 'SL', 'reason' => 'Synthetic pending request',
+            ])->assertCreated());
+            $this->assertFalse($correction['probe'], 'Finalization must be blocked while the correction is being written.');
+            $this->assertLockedBeforeWrite($correction, 'insert into "attendance_corrections"');
+
+            $missing = $this->recordWrite($probe, $key, fn () => $this->postJson('/api/attendance/missing-punch-requests', [
+                'employee_id' => $employee->id, 'work_date' => '2026-09-03', 'punch_side' => 'out',
+                'requested_event_at' => '2026-09-03T17:30:00+06:00', 'reason' => 'Synthetic out punch forgotten',
+            ])->assertCreated());
+            $this->assertFalse($missing['probe'], 'Finalization must be blocked while the missing-punch request is being written.');
+            $this->assertLockedBeforeWrite($missing, 'insert into "attendance_missing_punch_requests"');
+
+            AttendancePeriod::query()->create(['company_id' => $company['company']->id, 'period_start' => '2026-09-04', 'period_end' => '2026-09-04', 'period_state' => 'finalized']);
+            $corrections = DB::table('attendance_corrections')->where('company_id', $company['company']->id)->count();
+            $requests = DB::table('attendance_missing_punch_requests')->where('company_id', $company['company']->id)->count();
+            $this->postJson('/api/attendance/corrections', ['employee_id' => $employee->id, 'work_date' => '2026-09-04', 'status_code' => 'SL', 'reason' => 'Synthetic late request'])
+                ->assertStatus(422)
+                ->assertJsonPath('errors.work_date.0', 'This attendance period is finalized. Reopen it before changing results.');
+            $this->postJson('/api/attendance/missing-punch-requests', [
+                'employee_id' => $employee->id, 'work_date' => '2026-09-04', 'punch_side' => 'out',
+                'requested_event_at' => '2026-09-04T17:30:00+06:00', 'reason' => 'Synthetic late request',
+            ])->assertStatus(422)->assertJsonPath('errors.work_date.0', 'This attendance period is finalized. Reopen it before changing results.');
+            $this->assertSame($corrections, DB::table('attendance_corrections')->where('company_id', $company['company']->id)->count());
+            $this->assertSame($requests, DB::table('attendance_missing_punch_requests')->where('company_id', $company['company']->id)->count());
+        } finally {
+            DB::purge('pgsql_lock_probe');
+        }
+    }
+
+    /**
+     * Records the write's SQL in order and probes the exclusive lock from the independent
+     * session at the moment the write's in-transaction finalized-period check runs.
+     *
+     * @return array{key: string, queries: list<array{sql: string, bindings: array<int, mixed>, level: int}>, probe: ?bool}
+     */
+    private function recordWrite(\Illuminate\Database\Connection $probe, string $key, callable $write): array
+    {
+        $seen = ['key' => $key, 'queries' => [], 'probe' => null];
+        $armed = true;
+        DB::listen(function (QueryExecuted $query) use (&$seen, &$armed, $probe, $key): void {
+            if (! $armed || $query->connectionName === 'pgsql_lock_probe') {
+                return;
+            }
+            $level = $query->connection->transactionLevel();
+            $seen['queries'][] = ['sql' => $query->sql, 'bindings' => $query->bindings, 'level' => $level];
+            if ($seen['probe'] === null && $level > 1 && str_contains($query->sql, '"attendance_periods"') && in_array('finalized', $query->bindings, true)) {
+                $seen['probe'] = $this->probeTry($probe, 'pg_try_advisory_xact_lock', $key);
+            }
+        });
+        try {
+            $write();
+        } finally {
+            $armed = false;
+        }
+
+        return $seen;
+    }
+
+    /**
+     * Inside the write transaction (nested deeper than the test's own transaction), the shared
+     * period lock is issued before the finalized-period check, and the check precedes the insert.
+     *
+     * @param  array{key: string, queries: list<array{sql: string, bindings: array<int, mixed>, level: int}>, probe: ?bool}  $seen
+     */
+    private function assertLockedBeforeWrite(array $seen, string $insert): void
+    {
+        $lock = $check = $write = null;
+        foreach ($seen['queries'] as $index => $query) {
+            if ($query['level'] < 2) {
+                continue;
+            }
+            if ($lock === null && str_contains($query['sql'], 'pg_advisory_xact_lock_shared') && ($query['bindings'][0] ?? null) === $seen['key']) {
+                $lock = $index;
+            } elseif ($lock !== null && $check === null && str_contains($query['sql'], '"attendance_periods"') && in_array('finalized', $query['bindings'], true)) {
+                $check = $index;
+            } elseif ($check !== null && $write === null && str_starts_with($query['sql'], $insert)) {
+                $write = $index;
+            }
+        }
+        $this->assertNotNull($lock, 'The shared period lock must be taken inside the write transaction.');
+        $this->assertNotNull($check, 'The finalized-period check must run after the lock, inside the write transaction.');
+        $this->assertNotNull($write, 'The pending item must be written after the check: '.$insert);
+    }
+
+    /**
+     * Non-blocking probe from the independent session. A lock it acquires is released
+     * at the end of its own single-statement transaction.
+     */
+    private function probeTry(\Illuminate\Database\Connection $probe, string $function, string $key): bool
+    {
+        return (bool) $probe->selectOne('select '.$function.'(hashtext(?)::bigint) as acquired', [$key])->acquired;
+    }
+
     /**
      * @param  array<string, mixed>  $policy
      * @return array{company: Company, user: User}
      */
+    /**
+     * A second punch-recording writer decides, then the original operator is signed in again.
+     */
+    private function decideAsAnotherWriter(Company $company, string $correctionId, string $decision): void
+    {
+        $operator = auth()->user();
+        $checker = $this->signInFor($company, false);
+        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $company->id, 'authorized_at' => now()]);
+        $this->postJson('/api/attendance/corrections/'.$correctionId.'/decision', ['decision' => $decision])->assertOk();
+        $this->actingAs($operator);
+        $this->withSession([CompanyContext::SESSION_KEY => $company->id]);
+    }
+
     private function windowCompany(string $name, array $policy = []): array
     {
         $company = $this->company($name);

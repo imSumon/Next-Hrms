@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ConfirmLeavePositionRequest;
+use App\Http\Requests\ShowLeaveBalanceRequest;
 use App\Http\Requests\StoreLeavePositionMovementRequest;
 use App\Http\Requests\StoreLeavePositionRequest;
 use App\Http\Requests\UpdateLeavePositionRequest;
+use App\Leave\LeaveBalanceRegistry;
 use App\Leave\LeavePositionRegistry;
 use App\Models\Company;
 use App\Models\LeavePosition;
 use App\Models\LeavePositionMovement;
 use App\Tenancy\CompanyContext;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Carbon;
 
 class LeavePositionController extends Controller
 {
@@ -62,7 +66,7 @@ class LeavePositionController extends Controller
 
         return response()->json([
             'leave_position_id' => $position->id,
-            'usable_as_approved_balance' => false,
+            'usable_as_approved_balance' => $position->isConfirmed(),
             'data' => $this->positions->movements($position)
                 ->map(fn (LeavePositionMovement $movement): array => $this->movementRow($movement))
                 ->values()
@@ -82,9 +86,36 @@ class LeavePositionController extends Controller
             'direction' => $validated['direction'],
             'related_reference' => $validated['related_reference'] ?? null,
             'reverses_movement_id' => $validated['reverses_movement_id'] ?? null,
+            'reason' => $validated['reason'] ?? null,
         ]);
 
         return response()->json($this->movementRow($movement), 201);
+    }
+
+    public function jsonConfirm(ConfirmLeavePositionRequest $request, CompanyContext $context, string $leavePosition): JsonResponse
+    {
+        $company = $this->company($context);
+        $confirmed = $this->positions->confirm($this->find($company->id, $leavePosition), $request->validated('note'));
+
+        return response()->json($this->record($confirmed));
+    }
+
+    public function jsonBalance(ShowLeaveBalanceRequest $request, CompanyContext $context, LeaveBalanceRegistry $balances): JsonResponse
+    {
+        $company = $this->company($context);
+        $balance = $balances->confirmed(
+            $company->id,
+            $request->validated('employee_id'),
+            $request->validated('leave_type_id'),
+            Carbon::createFromFormat('!Y-m-d', $request->validated('on')),
+        );
+
+        return response()->json([
+            'company_name' => $company->company_name,
+            'on' => $request->validated('on'),
+            'confirmed' => $balance !== null,
+            'balance' => $balance,
+        ]);
     }
 
     private function company(CompanyContext $context): Company
@@ -135,7 +166,10 @@ class LeavePositionController extends Controller
         return [
             'id' => $position->id,
             'employee_id' => $position->employee_id,
+            'employee_code' => $position->employee?->employee_code,
+            'employee_name' => $position->employee?->display_name,
             'leave_type_id' => $position->leave_type_id,
+            'leave_type_name' => $position->leaveType?->name,
             'proposed_amount' => (string) $position->proposed_amount,
             'period_label' => $position->period_label,
             'period_start' => $position->period_start?->toDateString(),
@@ -143,10 +177,13 @@ class LeavePositionController extends Controller
             'source_evidence' => $position->source_evidence,
             'stated_basis' => $position->stated_basis,
             'status' => $position->status,
-            'confirmation_recorded_at' => null,
-            'confirmation_actor_id' => null,
-            'confirmation_decision' => null,
-            'usable_as_approved_balance' => false,
+            'recorded_by_user_id' => $position->recorded_by_user_id,
+            'last_edited_by_user_id' => $position->last_edited_by_user_id,
+            'confirmation_recorded_at' => $position->confirmation_recorded_at?->format(\DateTimeInterface::ATOM),
+            'confirmation_actor_id' => $position->confirmation_actor_id,
+            'confirmation_decision' => $position->confirmation_decision,
+            'confirmation_note' => $position->confirmation_note,
+            'usable_as_approved_balance' => $position->isConfirmed(),
         ];
     }
 
@@ -170,6 +207,8 @@ class LeavePositionController extends Controller
             'direction' => $movement->direction,
             'related_reference' => $movement->related_reference,
             'reverses_movement_id' => $movement->reverses_movement_id,
+            'reason' => $movement->reason,
+            'counts_toward_balance' => (bool) $movement->counts_toward_balance,
             'acting_user_id' => $movement->acting_user_id,
             'recorded_at' => $movement->recorded_at instanceof \DateTimeInterface
                 ? $movement->recorded_at->format(\DateTimeInterface::ATOM)

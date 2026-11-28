@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Console\LocalTestDatabaseGuard;
+use App\Uat\UatDemoLogin;
 use Illuminate\Console\Command;
 use PDO;
 use RuntimeException;
@@ -11,7 +12,8 @@ class ServeTestDatabase extends Command
 {
     protected $signature = 'hrms:serve-test-database
         {--port=8000 : The local port to serve}
-        {--device-log-fixture= : A local SQLite file with a synthetic all_att_log table for the read-only preview}';
+        {--device-log-fixture= : A local SQLite file with a synthetic all_att_log table for the read-only preview}
+        {--uat-demo-login : Enable the local Phase 1 UAT demo sign-in for this server process only}';
 
     protected $description = 'Serve the application against proedge_new_hrms_test without changing .env.';
 
@@ -50,6 +52,14 @@ class ServeTestDatabase extends Command
             $_SERVER['HRMS_DEVICE_LOG_FIXTURE'] = $path;
             putenv('HRMS_DEVICE_LOG_FIXTURE='.$path);
             $this->info('The device log preview reads the local SQLite fixture '.$path.' read only. No live source is connected.');
+        }
+
+        if ($this->option('uat-demo-login')) {
+            // Process-only flag; .env is never changed. UatDemoLogin still checks every other gate condition.
+            $_ENV[UatDemoLogin::FLAG] = '1';
+            $_SERVER[UatDemoLogin::FLAG] = '1';
+            putenv(UatDemoLogin::FLAG.'=1');
+            $this->warn('Local UAT demo sign-in is enabled for this server process only (Phase 1 UAT accounts, test database only).');
         }
 
         $_ENV['DB_DATABASE'] = LocalTestDatabaseGuard::DATABASE;

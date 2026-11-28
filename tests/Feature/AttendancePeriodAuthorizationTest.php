@@ -95,17 +95,94 @@ class AttendancePeriodAuthorizationTest extends EmployeeDatabaseTestCase
         $this->assertSame('Synthetic missing punch found', $audit->new_value['reason']);
     }
 
+    public function test_period_and_payroll_grant_holders_read_periods_reports_and_handoffs_without_the_punch_writer_grant(): void
+    {
+        $setup = $this->processedPeriod('Harbor Period Readers', [AttendancePayrollActionGrant::FINALIZE_PERIOD, AttendancePayrollActionGrant::HANDOFF_PERIOD]);
+        $this->postJson('/api/attendance/periods/'.$setup['period'].'/finalize')->assertOk();
+        $handoff = $this->postJson('/api/attendance/periods/'.$setup['period'].'/payroll-handoff')->assertCreated()->json('id');
+        $writerOnly = $this->member($setup['company'], []);
+        PunchRecordingWriter::query()->insert(['user_id' => $writerOnly->id, 'company_id' => $setup['company']->id, 'authorized_at' => now()]);
+
+        foreach ([AttendancePayrollActionGrant::FINALIZE_PERIOD, AttendancePayrollActionGrant::REOPEN_PERIOD, AttendancePayrollActionGrant::HANDOFF_PERIOD, AttendancePayrollActionGrant::CONSUME_HANDOFF, null] as $action) {
+            $reader = $action === null ? $writerOnly : $this->member($setup['company'], [$action]);
+            $this->signInAs($reader, $setup['company']);
+            $this->assertSame([$setup['period']], collect($this->getJson('/api/attendance/periods')->assertOk()->json('data'))->pluck('id')->all(), (string) $action);
+            $this->getJson('/api/attendance/periods/'.$setup['period'])->assertOk()->assertJsonPath('period.period_state', 'finalized');
+            $this->getJson('/api/attendance/report?from=2026-09-02&to=2026-09-02')->assertOk()->assertJsonPath('totals.processed', 1);
+            $this->getJson('/api/attendance/payroll-handoffs/'.$handoff)->assertOk()->assertJsonPath('line_count', 1);
+        }
+
+        $consumer = $this->member($setup['company'], [AttendancePayrollActionGrant::CONSUME_HANDOFF]);
+        $this->signInAs($consumer, $setup['company']);
+        $this->postJson('/api/attendance/periods', ['period_start' => '2026-09-03', 'period_end' => '2026-09-03'])->assertForbidden();
+        $this->postJson('/api/attendance/periods/'.$setup['period'].'/reopen', ['reason' => 'Synthetic'])->assertForbidden()->assertJsonPath('action', AttendancePayrollActionGrant::REOPEN_PERIOD);
+        $this->getJson('/api/attendance/dashboard')->assertForbidden();
+        $this->getJson('/api/attendance/day-results')->assertForbidden();
+
+        $plain = $this->member($setup['company'], []);
+        $this->signInAs($plain, $setup['company']);
+        $this->getJson('/api/attendance/periods')->assertForbidden()->assertJsonPath('message', 'This action is not authorized for the active company.')->assertJsonCount(5, 'actions');
+        $this->getJson('/api/attendance/periods/'.$setup['period'])->assertForbidden();
+        $this->getJson('/api/attendance/report?from=2026-09-02&to=2026-09-02')->assertForbidden();
+        $this->getJson('/api/attendance/payroll-handoffs/'.$handoff)->assertForbidden();
+
+        CompanyMembership::query()->where('user_id', $consumer->id)->where('company_id', $setup['company']->id)->update(['status' => 'inactive']);
+        $this->signInAs($consumer, $setup['company']);
+        $this->getJson('/api/attendance/periods')->assertForbidden();
+    }
+
+    public function test_a_period_reader_in_another_company_cannot_reach_this_companys_period_or_handoff(): void
+    {
+        $own = $this->processedPeriod('Harbor Period Own', [AttendancePayrollActionGrant::FINALIZE_PERIOD, AttendancePayrollActionGrant::HANDOFF_PERIOD]);
+        $this->postJson('/api/attendance/periods/'.$own['period'].'/finalize')->assertOk();
+        $handoff = $this->postJson('/api/attendance/periods/'.$own['period'].'/payroll-handoff')->assertCreated()->json('id');
+        $other = Company::query()->create(['company_name' => 'Harbor Period Elsewhere', 'status' => 'Active']);
+        $outsider = $this->member($other, [AttendancePayrollActionGrant::CONSUME_HANDOFF, AttendancePayrollActionGrant::FINALIZE_PERIOD]);
+
+        $this->signInAs($outsider, $other);
+        $this->assertSame([], $this->getJson('/api/attendance/periods')->assertOk()->json('data'));
+        $this->getJson('/api/attendance/periods/'.$own['period'])->assertNotFound();
+        $this->getJson('/api/attendance/payroll-handoffs/'.$handoff)->assertNotFound();
+        $this->getJson('/api/attendance/report?from=2026-09-02&to=2026-09-02')->assertUnprocessable()->assertJsonPath('message', 'This company has no attendance policy.');
+
+        $this->signInAs($outsider, $own['company']);
+        $this->assertSame([], $this->getJson('/api/attendance/periods')->assertOk()->json('data'));
+        $this->getJson('/api/attendance/payroll-handoffs/'.$handoff)->assertNotFound();
+    }
+
     public function test_the_grant_command_needs_an_active_membership_and_a_known_action(): void
     {
         $company = Company::query()->create(['company_name' => 'Harbor Grant Command', 'status' => 'Active']);
         $member = $this->signInFor($company, false);
         $stranger = User::query()->create(['name' => 'Synthetic Stranger', 'email' => 'stranger-'.strtolower((string) Str::ulid()).'@example.test', 'password' => 'synthetic-passphrase-1']);
 
-        $this->artisan('hrms:authorize-attendance-payroll-action', ['--email' => $member->email, '--company' => $company->id, '--action' => 'approve_everything'])->assertFailed();
-        $this->artisan('hrms:authorize-attendance-payroll-action', ['--email' => $stranger->email, '--company' => $company->id, '--action' => AttendancePayrollActionGrant::FINALIZE_PERIOD])->assertFailed();
-        $this->artisan('hrms:authorize-attendance-payroll-action', ['--email' => $member->email, '--company' => $company->id, '--action' => AttendancePayrollActionGrant::FINALIZE_PERIOD])->assertSuccessful();
+        $this->artisan('hrms:authorize-attendance-payroll-action', ['--database' => 'proedge_new_hrms_test', '--email' => $member->email, '--company' => $company->id, '--action' => 'approve_everything'])->assertFailed();
+        $this->artisan('hrms:authorize-attendance-payroll-action', ['--database' => 'proedge_new_hrms_test', '--email' => $stranger->email, '--company' => $company->id, '--action' => AttendancePayrollActionGrant::FINALIZE_PERIOD])->assertFailed();
+        $this->artisan('hrms:authorize-attendance-payroll-action', ['--database' => 'proedge_new_hrms_test', '--email' => $member->email, '--company' => $company->id, '--action' => AttendancePayrollActionGrant::FINALIZE_PERIOD])->assertSuccessful();
 
         $this->assertSame([AttendancePayrollActionGrant::FINALIZE_PERIOD], AttendancePayrollActionGrant::query()->where('company_id', $company->id)->pluck('action_key')->all());
+    }
+
+    /**
+     * An active member of the company holding only the given action grants.
+     *
+     * @param  list<string>  $actions
+     */
+    private function member(Company $company, array $actions): User
+    {
+        $user = User::query()->create(['name' => 'Synthetic Reader', 'email' => 'reader-'.strtolower((string) Str::ulid()).'@example.test', 'password' => 'synthetic-passphrase-1']);
+        CompanyMembership::query()->create(['user_id' => $user->id, 'company_id' => $company->id, 'status' => 'active', 'can_manage_employees' => false]);
+        foreach ($actions as $action) {
+            AttendancePayrollActionGrant::query()->insert(['user_id' => $user->id, 'company_id' => $company->id, 'action_key' => $action, 'authorized_at' => now()]);
+        }
+
+        return $user;
+    }
+
+    private function signInAs(User $user, Company $company): void
+    {
+        $this->actingAs($user);
+        session([CompanyContext::SESSION_KEY => $company->id]);
     }
 
     /**
