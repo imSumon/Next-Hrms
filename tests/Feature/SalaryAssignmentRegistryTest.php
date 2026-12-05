@@ -38,6 +38,12 @@ class SalaryAssignmentRegistryTest extends EmployeeDatabaseTestCase
 {
     use LeaveFixtures;
 
+    /** ATT-FIX-01B2: these tests record their own employment episodes. */
+    protected function syntheticEmploymentEpisodes(): bool
+    {
+        return false;
+    }
+
     public function test_initial_assignment_and_revision_close_the_predecessor_atomically_and_are_audited(): void
     {
         $f = $this->salaryFixture('Synthetic SAR Revision');

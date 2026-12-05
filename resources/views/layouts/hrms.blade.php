@@ -3,13 +3,19 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Employees') — Universal HRMS</title>
+    <title>@yield('title', 'Employees') — {{ config('release.product') }}</title>
     <link rel="stylesheet" href="{{ asset('css/hrms.css') }}">
+    @include('partials.brand-head')
 </head>
 <body>
     <header class="site">
         <div class="wrap">
-            <strong>Universal HRMS</strong>
+            {{-- BRAND-BLADE: official NREE product logo (white badge, suitable for the dark header). --}}
+            <span class="site-brand">
+                <img src="{{ config('release.assets.product_logo') }}" alt="NREE" class="site-brand-logo">
+                <strong>{{ config('release.product') }}</strong>
+                <span class="site-brand-release">{{ config('release.version') ? 'v'.config('release.version') : 'Version not assigned' }} · {{ config('release.maturity') }}</span>
+            </span>
             <nav>
                 @auth
                     @if (($navMemberships ?? collect())->count() > 1)
@@ -26,7 +32,11 @@
                         <span>{{ $navMemberships->first()->company->company_name }}</span>
                     @endif
                     @if (session('company_context_id'))
-                        <a href="{{ route('employees.index') }}">Employees</a>
+                        {{-- UX-NAV-01: every Blade page returns to the authenticated application shell. --}}
+                        <a href="/session">NREE HRMS home</a>
+                        @if ($canViewEmployeeDirectory ?? false)
+                            <a href="{{ route('employees.index') }}">Employees</a>
+                        @endif
                         @if ($canOpenAttendance ?? false)
                             <a href="/session/attendance/dashboard">Attendance</a>
                         @endif
@@ -45,6 +55,7 @@
             <p class="ok">{{ session('status') }}</p>
         @endif
         @yield('content')
+        @include('partials.brand-footer')
     </main>
 </body>
 </html>

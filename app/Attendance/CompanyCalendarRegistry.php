@@ -11,6 +11,7 @@ use App\Models\AttendanceWeeklyOffRule;
 use App\Models\AuditEvent;
 use App\Models\Company;
 use App\Models\Employee;
+use App\Models\EmployeeWeeklyOffAssignment;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -42,6 +43,46 @@ class CompanyCalendarRegistry
     /**
      * @return array{day_kind: string, name: ?string}
      */
+    /**
+     * GAP-P1-WO-01: the calendar classification for one employee. Precedence:
+     * a calendar day (holiday or working-day exception) first, then the
+     * employee weekly-off assignment covering the date (weekdays 0 = no weekly
+     * off), then the company weekly-off rules as the default. A published
+     * roster entry still wins before this, in ScheduleResolver.
+     *
+     * @return array{day_kind: string, name: ?string, basis: string}
+     */
+    public function classifyForEmployee(string $companyId, string $employeeId, Carbon $date): array
+    {
+        $cache = AttendanceEvaluationCache::active();
+        $resolve = function () use ($companyId, $employeeId, $date): array {
+            $day = AttendanceCalendarDay::query()->where('company_id', $companyId)->whereDate('calendar_date', $date->toDateString())->first();
+            if ($day instanceof AttendanceCalendarDay) {
+                return $this->classifyUncached($companyId, $date) + ['basis' => 'calendar_day'];
+            }
+            $assignment = $this->employeeAssignment($companyId, $employeeId, $date);
+            if ($assignment instanceof EmployeeWeeklyOffAssignment) {
+                return ['day_kind' => $assignment->isOff($date->dayOfWeek) ? 'weekly_off' : 'working', 'name' => null, 'basis' => 'employee_weekly_off'];
+            }
+
+            return $this->classifyUncached($companyId, $date) + ['basis' => 'company_weekly_off'];
+        };
+
+        return $cache === null
+            ? $resolve()
+            : $cache->remember('calendar-employee|'.$companyId.'|'.$employeeId.'|'.$date->toDateString(), $resolve);
+    }
+
+    public function employeeAssignment(string $companyId, string $employeeId, Carbon $date): ?EmployeeWeeklyOffAssignment
+    {
+        return EmployeeWeeklyOffAssignment::query()
+            ->where('company_id', $companyId)
+            ->where('employee_id', $employeeId)
+            ->whereDate('effective_from', '<=', $date->toDateString())
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhereDate('effective_to', '>=', $date->toDateString()))
+            ->first();
+    }
+
     private function classifyUncached(string $companyId, Carbon $date): array
     {
         $day =AttendanceCalendarDay::query()->where('company_id', $companyId)->whereDate('calendar_date', $date->toDateString())->first();

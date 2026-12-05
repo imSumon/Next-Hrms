@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
+import { useNavigationAccess } from '../lib/navigationAccess';
 import {
   fetchEmployeeProfile,
   profileMessages,
@@ -30,16 +30,9 @@ export function RealSessionProfilePage() {
   const [result, setResult] = useState<ProfileResult>({ status: 'unauthenticated' });
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
-  const logout = useSessionLogout();
-  const fetchAbort = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    document.title = 'Laravel session profile — Universal HRMS';
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchAbort.current = controller;
     setLoading(true);
     setResult({ status: 'unauthenticated' });
     fetchEmployeeProfile(employeeId, controller.signal).then((next) => {
@@ -52,52 +45,26 @@ export function RealSessionProfilePage() {
     return () => controller.abort();
   }, [employeeId, reloadKey]);
 
-  useEffect(() => {
-    if (logout.state === 'signed_out') {
-      fetchAbort.current?.abort();
-    }
-  }, [logout.state]);
-
-  useEffect(() => {
-    if (result.status === 'ok') {
-      const name = result.profile.display_name === '' ? result.profile.employee_code : result.profile.display_name;
-      document.title = `${name} — Universal HRMS`;
-    }
-  }, [result]);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
+  const access = useNavigationAccess();
+  // UX-NAV-01: the employee's name is the page title (and browser title) once the profile loads.
+  const title = result.status === 'ok'
+    ? (result.profile.display_name === '' ? result.profile.employee_code : result.profile.display_name)
+    : 'Employee Profile';
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Session profile">
-            <Link className="font-semibold text-indigo-700" to={backTarget}>
-              Back to directory
-            </Link>
-            <Link className="font-semibold text-indigo-700" to="/">
-              Back to preview
-            </Link>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">
-        <SessionLogoutError logout={logout} />
-        <p className="text-sm text-stone-500">Laravel session / Employees / Profile</p>
-        <h1 className="mt-1 text-2xl font-semibold text-stone-900">Employee profile</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
-          This profile reads the Laravel session for the active company. It does not use the synthetic preview.
-        </p>
+    <AppShell title={title}>
+      <>
+        {/* The directory return path only for members who may open the directory (UX-NAV-01B). */}
+        {access.directory ? (
+          <p className="text-sm">
+            <Link className="font-semibold text-indigo-700" to={backTarget}>Back to directory</Link>
+          </p>
+        ) : null}
         <div className="mt-4">
           {loading ? <ProfileStatus title="Reading the Laravel employee profile." role="status" /> : <ProfileBody result={result} onUpdated={(profile) => setResult({ status: 'ok', profile })} onRetry={() => setReloadKey((value) => value + 1)} />}
         </div>
-      </main>
-    </div>
+      </>
+    </AppShell>
   );
 }
 

@@ -44,6 +44,30 @@ class PunchWindowPreviewTest extends EmployeeDatabaseTestCase
         $this->assertSame(['not_needed', 'checked', 'checked', 'not_needed'], array_column($body['neighbours'], 'status'));
     }
 
+    /**
+     * GAP-P1-PW-01: a legacy window 06:00 -> 05:50 next morning previews with a
+     * LONG_AFTER_WINDOW note (shift-start attribution, ambiguity refused); the
+     * next date's same-shift range opens at 06:00 so they do not overlap; a
+     * company shift that can open on the next day requires the d+2 neighbour.
+     */
+    public function test_a_long_after_window_is_explained_and_requires_the_d_plus_2_neighbour_only_when_reachable(): void
+    {
+        $this->setupCompany('Synthetic Preview Long Window');
+        $general = $this->shiftViaApi('General legacy', '08:00', '17:00', false, 120, 770);
+
+        $alone = $this->preview(['shift_id' => $general, 'previous_shift_id' => $general, 'next_shift_id' => $general])->assertOk()->json();
+        $this->shiftViaApi('Early long', '01:00', '02:00', false, 1200, 0);
+        $reachable = $this->preview(['shift_id' => $general, 'previous_shift_id' => $general, 'next_shift_id' => $general])->assertOk()->json();
+
+        $this->assertSame('2026-11-17T05:50:00+06:00', $alone['attendance_punch_time_range']['accept_punches_until']);
+        $note = collect($alone['findings'])->firstWhere('code', 'LONG_AFTER_WINDOW');
+        $this->assertSame('info', $note['severity']);
+        $this->assertStringContainsString('2026-11-16', $note['message']);
+        $this->assertNotContains('WINDOW_OVERLAP', array_column($alone['findings'], 'code'));
+        $this->assertSame(['complete', 'not_needed'], [$alone['adjacent_check'], $alone['neighbours'][3]['status']]);
+        $this->assertSame('not_provided', $reachable['neighbours'][3]['status']);
+    }
+
     public function test_missing_neighbours_are_marked_not_provided_and_not_reported_as_checked(): void
     {
         $this->setupCompany('Synthetic Preview Missing Neighbours');
@@ -269,7 +293,7 @@ class PunchWindowPreviewTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]));
     }
 
     private function assign(Employee $employee, string $shiftId): void

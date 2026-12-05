@@ -234,7 +234,8 @@ class UatDemoLoginTest extends EmployeeDatabaseTestCase
 
         $this->post('/login', ['email' => $user->email, 'password' => 'wrong-passphrase-1'])->assertSessionHasErrors(['email']);
         $this->assertGuest();
-        $this->post('/login', ['email' => $user->email, 'password' => 'synthetic-passphrase-1'])->assertRedirect(route('employees.index'));
+        // M2 (D-LOCAL-03): normal sign-in continues to company selection.
+        $this->post('/login', ['email' => $user->email, 'password' => 'synthetic-passphrase-1'])->assertRedirect('/company');
         $this->assertAuthenticatedAs($user);
     }
 

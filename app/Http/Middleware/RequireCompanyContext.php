@@ -17,10 +17,7 @@ class RequireCompanyContext
             return $this->unavailable($request);
         }
 
-        $activeIds = CompanyMembership::query()
-            ->where('user_id', $user->id)
-            ->where('status', 'active')
-            ->pluck('company_id');
+        $activeIds = CompanyMembership::authorizedFor((string) $user->id)->pluck('company_id');
 
         if ($activeIds->isEmpty()) {
             $request->session()->forget(CompanyContext::SESSION_KEY);
@@ -34,11 +31,7 @@ class RequireCompanyContext
             $selected = null;
         }
 
-        if ($selected === null && $activeIds->count() === 1) {
-            $selected = $activeIds->first();
-            $request->session()->put(CompanyContext::SESSION_KEY, $selected);
-        }
-
+        // M2 (D-LOCAL-03): no automatic selection, even with a single membership.
         if (! is_string($selected)) {
             if ($request->is('api/*')) {
                 return response()->json([
@@ -49,16 +42,12 @@ class RequireCompanyContext
             return redirect()->route('company.choose');
         }
 
-        $membership = CompanyMembership::query()
-            ->where('user_id', $user->id)
+        $membership = CompanyMembership::authorizedFor((string) $user->id)
             ->where('company_id', $selected)
-            ->where('status', 'active')
             ->first();
 
         view()->share('canManageEmployees', (bool) $membership?->can_manage_employees);
-        view()->share('navMemberships', CompanyMembership::query()
-            ->where('user_id', $user->id)
-            ->where('status', 'active')
+        view()->share('navMemberships', CompanyMembership::authorizedFor((string) $user->id)
             ->with('company')
             ->orderBy('id')
             ->get());

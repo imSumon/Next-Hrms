@@ -263,15 +263,18 @@ class DeviceEventIngestionTest extends EmployeeDatabaseTestCase
         $this->assertSame(DeviceEventIngestion::SOURCE_EVENT_CONFLICT, $changedTime['outcome']);
         $this->assertSame(DeviceEventIngestion::SOURCE_EVENT_CONFLICT, $changedCard['outcome']);
         $this->assertSame(DeviceEventIngestion::SOURCE_EVENT_CONFLICT, $unreadableRepeat['outcome']);
-        $this->assertSame(DeviceEventIngestion::POSSIBLE_DUPLICATE, $sameTimeNewId['outcome']);
-        $this->assertSame(DeviceEventIngestion::POSSIBLE_DUPLICATE, $sameTimeOtherSource['outcome']);
+        // PUNCH-CONF-002 (revised, PO 2026-12-05): distinct source events at the same instant are preserved and reported.
+        $this->assertSame([DeviceEventIngestion::RECORDED, true], [$sameTimeNewId['outcome'], $sameTimeNewId['same_instant']]);
+        $this->assertSame([DeviceEventIngestion::RECORDED, true], [$sameTimeOtherSource['outcome'], $sameTimeOtherSource['same_instant']]);
         $this->assertStringContainsString('PUNCH-CONF-002', (string) $sameTimeOtherSource['message']);
+        $this->assertFalse($later['same_instant']);
         $this->assertSame(DeviceEventIngestion::RECORDED, $later['outcome']);
         $this->assertSame(DeviceEventIngestion::SOURCE_EVENT_CONFLICT, $elsewhere['outcome']);
-        $this->assertSame(
-            ['all_att_log:40', 'reader:7', 'all_att_log:42'],
-            PunchEvent::query()->where('company_id', $company->id)->orderBy('event_at')->pluck('source_event_id')->all(),
+        $this->assertEqualsCanonicalizing(
+            ['all_att_log:40', 'all_att_log:41', 'reader:7', 'all_att_log:43', 'all_att_log:42'],
+            PunchEvent::query()->where('company_id', $company->id)->pluck('source_event_id')->all(),
         );
+        $this->assertSame(1, PunchEvent::query()->where('company_id', $company->id)->where('source_event_id', 'all_att_log:40')->count(), 'An identical repeat is idempotent.');
         $this->assertSame(0, PunchEvent::query()->where('company_id', $other->id)->count());
     }
 

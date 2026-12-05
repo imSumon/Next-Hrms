@@ -263,3 +263,233 @@ See decision document 27.8 and 27.10.
 | Classification-only heads becoming payable | Deferred, undecided (J5) |
 | Employer contributions, bonus automation, complex OT, tax (PAY-TAX-01) | Phase 2 or out of scope (D3, D4, section 2) |
 | `calculate_payroll` / `approve_payroll_run` grants and calculator ≠ approver | Approved (PAY-Q8); implemented in PAY-M3 and PAY-M5 |
+
+## 12. Progress log after this handover
+
+| Date | Gate | Outcome | Status |
+|---|---|---|---|
+| 2026-11-29 | **UX-NAV-01A/B** — unified authenticated application | Login and company selection land on `/session`, which opens the first workspace the member's own grants allow (fallback My Roster; no session → `/login`; no company → `/company`). The 10 remaining Laravel-session React pages now use the one AppShell (sidebar, header, page title, breadcrumbs, active-menu highlighting; NREE / Pro-edge branding and VERSION 0.10.0 kept). The employee directory and other employees' profiles are enforced on the backend (Blade and API) for employee managers and operational grants only; self-service members read only their own linked record (My Profile). Blade create/edit pages link back with "NREE HRMS home". | **Verified:** 113/115 targeted tests pass (2 pre-existing failures unrelated: `LeaveWorkspaceUiContractTest`, `EmployeeAuditTest::test_employee_creation…`); frontend type check and build pass; real logins for the three dedicated UAT accounts land on `/session/attendance/dashboard`, `/session/leave/approvals` and `/session/leave`. **PO-accepted:** interactive browser UAT passed all 12 checks across the three accounts. Uncommitted. |
+| 2026-11-29 | **ATT-FIX-01A (B1)** — weekly-off status configuration | Weekly-off and weekly-off-worked codes are set through the policy service, validation, API and Attendance Setup form; omitted codes are kept; legacy roster-window codes cannot be changed; changes are audited. | **Verified:** 96/96 targeted tests; frontend build. PO-accepted. Uncommitted. |
+| 2026-11-29 | **ATT-FIX-01B / 01B2 (H8)** — employment-date eligibility | Shared `EmploymentEligibility` service (joining and last working dates inclusive; gaps between episodes excluded; episode status ignored for historical dates). Calculation, preview, recalculation, missing-punch and freshness refuse dates outside employment **and** employees with no recorded employment episode (undetermined; never counted absent). Expected days, closing and payroll handoff count only eligible dates; results outside employment, undetermined employees and employed-but-unscheduled employees block closing and handoff, listed on Periods & Closing. Results are never deleted or rewritten. | See the gate report; October UAT target denominator 1,829 eligible employee-days (A-003 excluded; A-059 and A-060 need historical shifts; not applied). Uncommitted. |
+
+### 12.1 Mandatory Phase 1 follow-ups (from H8)
+
+| # | Item |
+|---|---|
+| H8-F1 | Leave applications must respect employment dates (no leave outside an employment episode). |
+| H8-F2 | Roster drafts and publication must respect employment dates. |
+| H8-F3 | Authorized, audited resolution of existing attendance results outside employment dates (they currently only block closing and handoff). |
+
+### 12.2 Technical backlog (unrelated to the gates above; not changed)
+
+| # | Item |
+|---|---|
+| TB-1 | `tests/Feature/DevicePunchBatchImportTestold.php` declares the same class as `DevicePunchBatchImportTest.php`, so the two cannot load in one PHPUnit run. |
+| TB-2 | `LeaveWorkspaceUiContractTest` asserts strings removed from `LeaveLayout.tsx` by the earlier UX-02B1 change (pre-existing failure). |
+| TB-3 | `EmployeeAuditTest::test_employee_creation_records_the_employee_before_its_episode` uses `sole()` over the whole audit table and fails because the test database holds an earlier committed event (pre-existing failure). |
+| TB-4 | `UatSeedDataTest` (2 tests) fails because `proedge_new_hrms_test` holds committed UAT-ATL data from earlier gates (280 results, an approved punch attribution, a finalized period) (pre-existing state). |
+
+### 12.3 ATT-FIX-01C (H9) — independent attendance correction approval (2026-11-29)
+
+- New action grant `decide_attendance_correction` (migration `2026_11_30_090000_add_decide_attendance_correction_action_grant.php`: CHECK keeps all 12 keys and appends the new one; `down()` restores the previous CHECK and refuses while the key is in use). **Applied to `proedge_new_hrms_test` only** (36 migrations; 18 existing grant rows unchanged). Not applied to development, UAT or production.
+- Submission stays with the punch-recording writer; deciding requires `decide_attendance_correction` at the route and in `AttendanceCorrectionRegistry::decide()`; the requester can never decide their own correction, even holding both permissions. New grant-guarded `GET /api/attendance/corrections` and the **Correction Approvals** page (menu and landing only for holders). `review_missing_punch` unchanged.
+- **Verified:** 380/380 affected regression tests (including 6 new H9 tests); frontend build. Uncommitted.
+
+| # | Tracked item |
+|---|---|
+| H8-F4 | Verify partial-period missing-shift coverage: an employee with a shift for only part of an eligible period (e.g. a dated assignment ending mid-month) is not flagged as unscheduled for the uncovered days. |
+| TB-5 | `UatProvisioningTest::test_policy_fields_are_set_only_on_a_uat_policy_with_audit` fails for the same reason as TB-4 (committed UAT-ATL policy in `proedge_new_hrms_test`). |
+- **ATT-FIX-01C-UAT (2026-11-29):** verified backup `backups/restricted/att-fix-01c-uat_20261129_232501` (pg_dump sha256 `03da1184…cd690`, 663 entries; roles-only file without passwords). Migration applied to `proedge_new_hrms_uat` (35 → 36; all 12 keys kept; 15 grant rows unchanged). uat-approver granted `decide_attendance_correction` and `review_missing_punch` in UAT Company A (runner mirroring the audited command; 2 audit events; grants 15 → 17; no punch-writer role). Real-login HTTP checks passed. Evidence: `backups/evidence/att-fix-01c-uat_20261129/`. Awaiting PO browser UAT.
+
+### 12.4 Product Owner decisions from UX-02A-DELTA (approved 2026-11-30)
+
+Scope approval only: it does not authorize implementation, migration execution, privilege changes or UAT data changes; each needs its own gate.
+
+| # | Decision |
+|---|---|
+| D-UX-01 | Operational persona dashboards (built from existing real data and grants). |
+| D-UX-02 | Flat approved overtime in Phase 1 (PAY-M2B payroll input; submit and approve separated). |
+| D-UX-03 | Functional User & Access Management. |
+| D-UX-04 | Read-only company Audit Trail. |
+| D-UX-05 | Basic department manager hierarchy (H4). |
+| D-UX-06 | My Attendance and My Payslip in Employee Self-Service. |
+| D-UX-07 | React employee and employment forms (replacing the remaining Blade forms). |
+| D-UX-08 | All eligible Company A employees take part in the October 2026 UAT. |
+| D-UX-09 | Two-stage UAT: stage 1 attendance through finalized handoff and payroll intake; stage 2 payroll calculation, register, approval and payslip once built. |
+| D-UX-10 | Minimum Platform Administration. |
+| D-UX-11 | Selective UI conversion, not wholesale rewriting. |
+
+### 12.5 Product Owner decisions from UAT-OCT-0 (approved 2026-11-30)
+
+Each decision still needs its own gate; only ENV-REC-01 (D-OCT-01) was authorized for execution with this record.
+
+| # | Decision |
+|---|---|
+| D-OCT-01 | Restart the guarded UAT backend (ENV-REC-01). |
+| D-OCT-02 | ATT-FIX-02: correction and missing-punch settings through the supported policy service and UI. |
+| D-OCT-03 | Controlled synthetic electronic punch import, for UAT only. |
+| D-OCT-04 | Three additional synthetic lifecycle employees (October joiner, leaver, rehire). |
+| D-OCT-05 | A separate, company-configurable HW holiday-worked code. |
+| D-OCT-06 | A separate salary integrity investigation (missing October salaries; rows past separation). |
+| D-OCT-07 | Build the payroll intake UI before the operational handoff UAT. |
+| D-OCT-08 | October configuration only after its prerequisites and a verified backup. |
+| D-OCT-09 | Resolve H8-F1/F2 before full October transactions. |
+
+### 12.6 ENV-REC-01, UX-LAYOUT-01 and ATT-FIX-02 (2026-11-30)
+
+| Gate | Outcome | Status |
+|---|---|---|
+| **ENV-REC-01** — guarded UAT backend recovery | Backend restarted through the existing guarded launcher (`uat-runtime/launcher/uat_backend.php`, check then serve) on 127.0.0.1:8785; HTTP smoke checks passed. | **PO browser verification PASS 5/5.** |
+| **UX-LAYOUT-01** — full-width workspace | Approved NREE HRMS design standard: the AppShell uses the full viewport width (no centred maximum width), sidebar 256px expanded / 72px collapsed, 16px menu indent, 16–24px content padding; wide tables scroll inside their own containers. | Source and build verified; **browser verification pending (PO)**. |
+| **ATT-FIX-02** — correction and missing-punch settings (B2) | `correction_fields` (`''` or `status_code`, the only supported field) and `missing_punch_requests` are optional fields of the existing policy save (`manage_attendance_setup`), validated, kept when omitted and audited only when changed. The Attendance Setup policy form has an editable "Attendance Correction & Missing-Punch Settings" section; the read-only panel is removed. Settings only allow requests; submitting and deciding keep their own grants. Disabling stops new requests only; pending requests stay decidable. Company A was **not** changed. | **Verified:** 71/71 targeted tests (995 assertions); type check and build. Browser check pending. |
+
+Source checkpoint: `backups/source/ux-layout-01_att-fix-02_20261130_140223` (8 files, SHA256SUMS).
+
+### 12.7 Acceptance and ATT-FIX-03 (2026-11-30)
+
+- **PO acceptance:** UX-LAYOUT-01 and ATT-FIX-02 browser verification PASS (combined checklist 10/10); no Company A policy change saved. The Crystal Blue enterprise UI redesign is deferred to its own gate.
+- **ATT-FIX-03 (H8-F1 leave, H8-F2 roster)** — through the shared `EmploymentEligibility` service (new helper `outside()`); joining and last working dates inclusive; gaps, dates outside employment and employees with no employment record refused; historical eligibility judged per date.
+  - Leave: submission refuses a request with any date outside employment (whole request; no shortening); the final approval re-checks after share-locking the employee and refuses without changing the request (it stays pending and can be rejected or withdrawn); no balance movement, impact or audit on refusal.
+  - Roster: draft saves and dated shift assignments refuse the whole batch naming employee and date; publication re-checks each draft and skips an ineligible entry with its reason (it stays a draft); employees are share-locked before roster entries (same order as draft saving). Published entries are never changed; attendance already refuses days outside employment.
+  - **Verified:** 88/88 targeted tests (1,318 assertions) on `proedge_new_hrms_test`. No frontend change. Uncommitted.
+  - **Open:** intermediate leave approval levels do not re-check (only the final approval, which deducts); legacy roster import (`hrms:import-vtl-september-roster`) and the undated default shift are outside these checks; published roster entries made ineligible by a later separation stay published (attendance ignores those days).
+- Source checkpoint: `backups/source/att-fix-03_20261130_172657`.
+
+### 12.8 ATT-FIX-03-F1 — employment eligibility final refinement (PO approval 2026-11-30)
+
+| # | Approved rule | Outcome |
+|---|---|---|
+| D-H8-01 | Re-check employment before **every** affirmative leave approval (intermediate and final); on failure refuse, name the dates, keep the request pending at its current level, no deduction, no impact, no automatic rejection or cancellation. | **PASS.** One check before the level branch in `LeaveRequestRegistry::decide()` after share-locking the employee; rejection and withdrawal unaffected. |
+| D-H8-02 | Keep published roster history; show affected entries read-only; no new status; amendment and withdrawal deferred to Phase 2. | **PASS.** Additive read-only `outside_employment` flag on the existing monthly roster response; red "!" tag and a page warning in Monthly Roster Planning. No migration, no new endpoint. |
+| D-H8-03 | Accept partial publication with explicit skipped-entry reporting (supersedes whole-publication refusal); draft saving keeps whole-batch refusal. | **PASS.** Existing behaviour verified: eligible entries publish, ineligible ones are skipped with employee code, date and reason and stay drafts (still visible and flagged); the result shows "N not published" as a warning. |
+| D-H8-04 | `hrms:import-vtl-september-roster` stays restricted to its historical migration; not a general import; not used in October UAT. | **PASS (documented).** Existing safeguards: APP_ENV local/testing only; writes only to `proedge_new_hrms_test` on 127.0.0.1:5432; fixed VTL company; fixed 90-row data file; dates must be 2026-09; post-write count checks. It cannot reach UAT. Gap for future approval: it performs no employment-eligibility check (its legacy employees have no episodes). |
+| D-H8-05 | Keep undated default shift assignments (standing configuration). | **PASS (no change).** Dated assignments, roster entries and attendance keep enforcing eligibility. |
+
+- **Leave date interpretation (unchanged, reported):** the eligibility check covers **every calendar date** from start to end, including weekly offs and holidays inside the range, while the balance charges only working days. A request ending on a non-working day after the last working date is therefore refused. Kept as is; a PO decision is needed only if requests should be checked on chargeable days alone.
+- **Verified:** 35/35 targeted tests (556 assertions) on `proedge_new_hrms_test`; type check and build passed. Browser check pending. Uncommitted.
+- Source checkpoint: `backups/source/att-fix-03-f1_20261130_175514`.
+- **UAT-OCT-1 readiness:** the H8 prerequisites (D-OCT-09) are met; UAT-OCT-1 still needs its own PO authorization and a verified UAT database backup.
+
+### 12.9 UAT-ACCESS-02 — graphical UAT Access Center (PO approval 2026-11-30)
+
+| # | Decision | Outcome |
+|---|---|---|
+| D-UA-01 | Local UAT Access Utility with graphical account selection and desktop shortcut | **PASS.** `uat-runtime/launcher/uat_access.ps1` (Windows Forms, outside the repository); shortcut `C:\Users\ASUS\OneDrive\Desktop\NREE HRMS - UAT Access Center.lnk` (no execution-policy override; LocalMachine policy is Unrestricted). |
+| D-UA-02 | Clipboard-based credential retrieval from the existing restricted source | **PASS.** The utility never reads a password: it validates the entry (allowlist, one entry, one password line, latest status ACTIVE, restricted ACL) and lets the existing helper `uat_clipboard.ps1` copy only that account's password, excluded from clipboard history; the clipboard is cleared after 30 s only if it still holds that copy (sequence-number and token guard). Fails closed unless the guarded backend (`php -S 127.0.0.1:8785` started by the launcher), loopback-only listeners, `/up`, the Development/UAT login marker and the launcher `diagnose` guard (UAT database and role) all pass. Login is never submitted; no session handling, impersonation or password-free sign-in. |
+| D-UA-03 | Correct three stale PENDING status labels | **PASS.** uat-hr-admin, uat-approver, uat-employee now ACTIVE; byte-level in-place edit, 3 of 53 lines changed, password lines and ACL unchanged. |
+| D-UA-04 | Password-free user-wise routes and testing guide | **PASS.** `uat-runtime/launcher/uat_access_guide.html` (accounts, grants and roles, routes, scenarios, read-only vs mutation, maker-checker, blockers, ATT-FIX-03-F1-SMOKE card, 7-account acceptance). |
+| D-UA-05 | Missing-Punch Approvals as a separate gate | **DEFERRED** to the next implementation gate. |
+| D-UA-06 | No new UAT accounts until their functions exist | **PASS** (none created; permissions unchanged). |
+
+- **Verified (automated, synthetic clipboard values only):** environment guard passes; all 7 entries valid; non-allowlisted account and missing credential file refused; marker absent from clipboard history; auto-clear clears; newer content preserved; stale timer of an earlier copy does nothing (3 consecutive runs); no real password value present in the utility, guide or shortcut; shortcut opens the utility.
+- **Pending:** PO browser sign-in through the utility for the seven accounts (normal login).
+
+### 12.10 ALIGN-01 — architecture reconciliation and central knowledge folder (2026-11-30)
+
+- Central knowledge folder created: `D:\Project -All\Proedge HRMS\NREE-HRMS-Project-Knowledge` (00–11 Markdown files; index, prototype reference, roles and permissions, business rules, decision register, status, UAT register, roadmap, environment, handover, maintenance protocol). It summarizes and points to authoritative records; nothing was moved or overwritten. Secret and personal-data scan clean.
+- Recovered: prototype v0.9.57 roles are illustrative (superadmin, company, hr, manager, employee; no delegated platform Admin, Management or Accounts role). Recorded owner direction (authorization decision delta) rejects an unrestricted all-company administrator and did not adopt the Platform Super Admin surface; SEC-CORE-003/004 remain unsigned.
+- Proposed (not approved): persona templates over existing grants, centralized Roles & Permissions architecture, in-page UAT Quick Login under D-UA-07, minimum sample accounts, revised roadmap. Open decisions ALIGN-D01…D08 (knowledge folder `05_Decision_Register.md`). D-UA-07 and SEC-PROD-01 were stated in the ALIGN-01 gate and are recorded there as "Stated".
+
+### 12.11 ALIGN-02 — product architecture and access governance decisions (2026-11-30)
+
+- PO decisions ALIGN-D01…D22, D-UA-07 and SEC-PROD-01 are recorded in the single decision register `NREE-HRMS-Project-Knowledge/05_Decision_Register.md` (approved / proposed / pending). Key points: genuine Super Admin and delegated platform Admin without operational bypass (supersedes the October 2026 delta clause "the Platform Super Admin surface is not adopted"; direction point 2 retained with that interpretation); Phase 1 UAT personas Super Admin, Admin, HR Manager and Employee; company-configurable roles, permissions, scope and hierarchy; separate Administration and ESS portals on one backend; integrated quick-login panels; ESS-only future mobile apps.
+- Knowledge folder now 15 files (added 12 sharing inventory, 13 portals and authentication, 14 proposed CLAUDE.md change). Secret scan clean. No application, database, account, permission or CLAUDE.md change.
+
+### 12.12 ALIGN-02-CLOSE and KNOWLEDGE-01 preparation (2026-11-30)
+
+- ALIGN-02 closed: all decisions approved with locked numbering ALIGN-D01…D22 (register `NREE-HRMS-Project-Knowledge/05_Decision_Register.md`), the approved Super Admin vs Admin matrix, D07 (every calendar date), D12 (platform users without a company; single membership auto-selected), D15 (Company Code + Employee ID + Password and email for ESS; no-email proposal pending), D20 Flutter, D21 mobile-ready backend, and constraint AUTH-SAFE-01 (initial PermissionResolver preserves behaviour exactly; role integration and grant migration are separate gates).
+- `CLAUDE.md` updated (documentation only): start-here section now points to the central knowledge folder; historical markers added; safety rules unchanged.
+- Knowledge repository prepared (not created): 15 topic files, 4 reviewed and redacted extracts, Markdown-only `.gitignore`; sensitive-content review clean. Git operations await PO authorization.
+
+### 12.13 Milestones 1–2: Common Local Access, Login and Company Selection (2026-12-04, PO accepted)
+
+- M1: https://next-hrms.dev/ (local Apache reverse proxy, `Require local` + exact Host) → rebranded `LandingPage.tsx`/`PublicFrame.tsx` → real Crystal Blue `/login`; quick-login origin allowlist from runtime env (`config/uat.php` `local_origins`, `UatQuickLogin::allowedOrigins`), loopback-only proxy trust (`bootstrap/app.php`). New `tests/Unit/UatQuickLoginOriginTest.php`.
+- M2: every company-scoped user (incl. single membership and quick login) selects an authorized company (`CompanyMembership::authorizedFor`, `RequireCompanyContext`, `LoginController`, `CompanyContextController`, `UatQuickLoginController`); compact searchable dropdown (`resources/views/auth/company.blade.php`); Switch Company (`ActiveCompanyIndicator.tsx`); `SessionAccessGuard.tsx` redirects signed-out/no-company `/session/*` routes; Demo HR Administrator persona (`UatQuickLogin`, exact four-company eligibility, fail closed), authorized for four companies by a PO-run audited script (6 audit rows). New `tests/Feature/CompanySelectionTest.php`; four existing tests updated for `/company`.
+- Tests (PostgreSQL `proedge_new_hrms_test`): 54/54 targeted (380 assertions), 157 regression tests in 12 suites, CompanySelectionTest 5/5 final. Browser-verified by PO on the domain. Pre-existing failures unchanged: InitialDepartmentApprovalTest (12 setUp errors), one LeavePositionRecordingTest (test-DB data).
+- Not committed. Backups with SHA-256 manifests under `ui-backups/` (M1-COMMON-ACCESS-20261204-143658, M2-COMPANY-SELECTION-20261204-152452, M2-LOGIN-REFINEMENT-20261204-160125). Pending: verify pinned build `dist-m2-login-refinement-20261204-160348` after the next frontend restart. Next: Milestone 3 Platform Administration planning (no implementation yet).
+
+### 12.14 M3-A Platform Authorization Foundation and UI-LOGO-01/01B (2026-12-04, PO accepted)
+
+- M3-A: migrations `2026_12_04_100000_create_platform_authorization_foundation` (platform_administrators, platform_permission_grants, platform_audit_events; DB triggers for tier limits, immutable tier, last active Super Admin, append-only audit) and `2026_12_04_100100_add_suspended_company_status`; `app/Platform/{PlatformPermission,PlatformAuthority,PlatformAuthorizationException}.php`, `RequirePlatformPermission` middleware, three Platform models, `Company` status constants, `hrms:platform-bootstrap-super-admin`. Decisions D1–D4 (knowledge repo 05 D-PLAT-01…05). `tests/Feature/PlatformAuthorizationTest.php` 10/10 (130 assertions); regression 218/218 (2,416).
+- UAT: deployed to `proedge_new_hrms_uat` by a PO-run guarded owner script (verified backup `uat-backups/M3A-before-platform-foundation-20261204-172421.dump`, 62/62; migration batch 9; 3 synthetic platform accounts without memberships; app role SELECT on platform tables + INSERT on platform audit only). Post-deployment verification PASS. Local `proedge_new_hrms` still has these migrations pending.
+- UI-LOGO-01/01B: compact top-connected NREE logo holder (CSS only, `frontend/src/components/AppShell.crystal.css`), pinned build `dist-ui-logo-01b-20261204-175531`; PO visually accepted; Crystal Blue UI frozen.
+- Not committed. Next: M3-B Platform Login and Workspace.
+
+### 12.15 M3-B Platform Login and Workspace, LOGIN-UX-01, UI-CONTEXT-01 (2026-12-04, PO accepted)
+
+- M3-B: `LoginController` (active platform administrators → `/platform`, platform deep links kept), `CompanyContextController::show` (membership-less platform user → `/platform`), `UatQuickLogin` (exact fail-closed Super Admin / Platform Admin personas), `UatQuickLoginController` (platform personas audited in `platform_audit_events`, `platform_uat_quick_login`), new read-only `PlatformWorkspaceController` (`/api/platform/me`, `/dashboard`, `/companies`; per-request permission sections). Frontend `PlatformShell.tsx`, `PlatformDashboardPage.tsx`, `PlatformCompaniesPage.tsx`, `lib/platformApi.ts`, routes in `App.tsx`. No migrations, no privilege change. `tests/Feature/PlatformWorkspaceTest.php` 10/10 (156); one M3-A assertion updated (`/company` now redirects a membership-less platform user to `/platform`).
+- LOGIN-UX-01: two-step demo tiles in `resources/views/auth/login.blade.php` (select → Log in / Enter → existing guarded quick login; manual edit → normal sign-in; no password sent to the page). Login suites 56/56.
+- UI-CONTEXT-01: dashboard info banner replaced by an info-icon popover beside the header role indicator (hover, focus, click; Escape/blur close). UI standard D-UI-02 recorded.
+- UAT: HTTP- and browser-verified on 127.0.0.1:8784; pinned build `dist-ui-context-01b-20261204-194215`. Not committed. Open regression issues: InitialDepartmentApprovalTest, one LeavePositionRecordingTest, UatProvisioningTest policy-fields test. Next: M3-C plan awaiting approval.
+
+### 12.16 M3-C Platform Management (2026-12-04, PO accepted)
+
+- Decisions D1–D3 (D-PLAT-08..10) plus mandatory reasons/redaction (D-PLAT-11) and column-level privileges (D-PLAT-12). Migration `2026_12_05_100000_add_pending_company_status` (Pending added to `companies_status_chk`). `PlatformAuthority` (onboardCompany, Pending/Suspended→Active, authorizeMembership, revokeMembership), new `PlatformManagementController` (`/api/platform/*` management endpoints; DB refusals → generic 503 without SQL; allow-list audit redaction), `RequirePlatformPermission` any-of keys, routes. Frontend: `PlatformReasonModal`, Companies (Onboard/Activate/Suspend/Company access), `PlatformCompanyAccessPage`, `PlatformAdministratorsPage`, `PlatformAuditPage`.
+- Tests: `PlatformManagementTest` 6/6 (102); platform/auth regression 114/114; deployment package dry run 27/27 (rolled back).
+- UAT: PO owner deployment with verified backup `uat-backups/M3C-before-apply-20261204-201354.dump`; migration batch 10; 30/30 privilege checks; data counts unchanged. HTTP via https://next-hrms.dev 61/61 PASS; browser-verified on 127.0.0.1:8784 (the browser pane blocks next-hrms.dev subresources). Pinned build `dist-m3c-platform-management-20261204-200258`. Package and rollback: `ui-backups/M3C-PLATFORM-DEPLOY-20261204-200102`.
+- Remaining synthetic records: companies SYN-M3C-1, SYN-M3C-2 (Active, no active membership), inactive memberships and audit rows. Limitation: positive administrator appointment test-verified only. Not committed. Next: PO acceptance; M3-D after acceptance.
+
+### 12.17 M3-D Platform final acceptance checks and M4 plan (2026-12-04, PO accepted)
+
+- SYN-M3C-1/2 suspended through the audited platform workflow (records and audit retained). Role and access matrix PASS (3 platform tiers, 4 company users) via https://next-hrms.dev. Frontend pin `dist-m3c-platform-management-20261204-200258` verified by an equivalent launch; scheduled-task restart not possible without elevation. No code, migration or privilege change.
+- Outstanding limitations and the M4 plan (M4-0 baseline, M4-A attendance UAT readiness, M4-B shift & roster, M4-C monthly closing, M4-D live integration design gate) are in the knowledge repository (06, 08). Not committed.
+
+### 12.18 M4-0 Baseline and ATT-SYNC-01 Stage 1 plan (2026-12-04)
+
+- Regression fixes in tests only: `InitialDepartmentApprovalTest` (apply migration 2026_11_15_100000 only while pending; one expectation aligned to D-LOCAL-03), `LeavePositionRecordingTest` (no global-count assumption), `UatProvisioningTest` (persistent UAT-ATL policy fixture handled inside the rollback transaction; audit assertions scoped). 24/24, 293 assertions. No application code, business rule or data change.
+- UAT attendance baseline (read-only): Company A policy/4 shifts/60 employees, no cards or punches; Pro-edge and VTL pilot companies empty except writer grants. Existing device-log preview/import/ingestion reused for ATT-SYNC-01; Decision A proposal (Asia/Dhaka wall time) from legacy VLOG evidence. Prerequisites and sequence S1–S7: knowledge repository 05/06/08. Not committed.
+
+### 12.19 UI-CONTEXT-02 compact information standard and ATT-SYNC-01 continuation (2026-12-04)
+
+- UI-CONTEXT-02 (D-UI-03): shared `CompactInfo` component; `info` prop on PageHeader/AppShell/session layouts; 10 routine banners converted to info icons on 8 pages, 60 Alerts retained (errors, warnings, feedback, blocking/access states). tsc 0, one build, UAT frontend `dist-ui-context-02-20261204-220129`, browser-verified (hover, click-to-pin, Escape).
+- ATT-SYNC-01: `App\Punch\SourceWallTime` and `attendance.device_log.source_timezone` (unset = disabled) wired into `DevicePunchBatchImport`; SourceWallTimeTest + DevicePunchBatchImportTest 10/10. Local legacy evidence supports Asia/Dhaka wall time; end-to-end physical punch proof, VTL card 107598 owner and the read-only MySQL account remain open (knowledge repository 06/08/10). Not committed.
+
+### 12.20 ATT-SYNC-01 legacy access package (2026-12-04)
+
+- UI-CONTEXT-02 accepted; CompactInfo is the standard; UI redesign frozen.
+- Prepared (not run): read-only VTL card 107598 lookup, `nree_vlog_ro@127.0.0.1` SELECT-only account on `all_att_log` via SSH tunnel, timestamp verification, evidence-based pilot setup (`uat-migration/ATT-SYNC-01-LEGACY-20261205`). `config/database.php`: inert `legacy_device_log` connection. Launcher change prepared only. Not committed.
+
+### 12.21 ATT-SYNC-01 preview isolation and freshness (2026-12-04)
+
+- Device-log preview reads only the active company's registered cards (area never decides ownership; other companies' rows never read); freshness block (latest relayed punch, lag, delayed/recent, "not real-time") shown in the attendance dashboard preview. Tests 18/18. Frontend `dist-att-sync-preview-20261204-234007`. UAT launcher wired to the restricted `legacy_vlog_ro.credential`; tunnel script added. Account creation pending PO CREATE; VTL(20) pilot list pending approval. Not committed.
+
+### 12.22 ATT-SYNC-01 pilot setup and live previews (2026-12-05)
+Verified UAT backup taken; backend restarted with the legacy read-only connection. D-SYNC-08: read-only SELECT on `employment_assignments` for the UAT app role. Pilot setup applied and DB-verified (VTL 9 employees/cards, 4 shifts; Pro-edge 1 employee/card, 1 shift, timezone-only policy). GAP-P1-PW-01: three VTL windows capped at 720 min (temporary). Browser-verified read-only previews for 2026-12-03: Pro-edge 5 rows, VTL 18 rows, all importable, 0 unmapped/ambiguous, isolation held, source shown as delayed. Weekly-off, conversion, imports and processing remain disabled. No application code, migration or Git change.
+
+### 12.23 Phase 1 A/B/C implementation (2026-12-05)
+A (margins 0–1439, total < 24 h kept), B (employee weekly-off assignments, roster override keeps entitlement) and C (PUNCH-CONF-002 revised; calculation-only near-duplicate suppression, default off) implemented with three migrations applied to proedge_new_hrms_test only. Targeted tests: A 52/52, B 8/8 + 31/31, C 5/5 + 57/57. UAT package `uat-migration/P1-ABC-20261205` prepared (dry run 13/13), not run. Not browser-verified. See knowledge repository 06/10.
+
+### 12.24 P1-ABC UAT deployment (2026-12-05)
+Policy-screen duplicate window field (default 0) and holiday-under-roster classification fix (68/68 targeted tests) added before deployment. PO applied the package (verified backup, migration batch 11); read-only check 19/19; A/B/C browser-verified on UAT loopback; VTL original windows and Friday/Sunday/Tuesday weekly offs configured through audited services. Open: D-P1-B2, UI-GAP-WO-01, INFRA-GAP-01. See knowledge repository 05/06/10.
+
+### 12.25 P1 closure gate (2026-12-05)
+Weekly off exposed under Attendance Setup (UI-GAP-WO-01, browser-verified as Demo HR in VTL, no grant change). `vite.uat.config.ts` now refuses builds (BUILD-CONFIG-01). VTL status-code mapping proposed from legacy evidence, awaiting approval. D-P1-B2 interim rule kept. See knowledge repository 05/06.
+
+### 12.26 VTL status codes (2026-12-05)
+PO-approved D-VTL-CODES applied to the UAT VTL policy through the audited policy screen (P / A / H / HP / H / HP); only the six codes changed (audit verified); Pro-edge unchanged. Shared display codes keep weekly-off and holiday day kinds distinct (`SharedNonWorkingStatusCodesTest` PASS). Legacy W/NB/HP-rule recorded, not reproduced; 14 legacy 2026 holidays awaiting approval. See knowledge repository 05/06.
+
+### 12.27 VTL 2026 holidays and registered gaps (2026-12-05)
+14 legacy VTL 2026 holidays applied company-wide to the UAT VTL calendar through the audited calendar registry (pilot only); browser-verified; weekly-off configuration and Pro-edge unchanged. GAP-P1-NW-01 (non-working-day qualification, proposal before processing) and GAP-P1-HOL-01 (holiday applicability scope) registered, not implemented. See knowledge repository 05/08/10.
+
+### 12.28 ATT-SYNC-02 dashboard synchronization (2026-12-05)
+Minimum implementation in development: sync history in audit storage (no migration), retry-safe suggested range (failed/held rows and newly registered cards' history), biometric vs GEO freshness with a separate connectivity failure, two-step dashboard panel (upstream VLOG refresh vs NREE import) with Sync now gated by the D-SYNC-03 time basis. Tests 5/5 new + 26/26 existing. Not browser-verified; UAT frontend not rebuilt. See knowledge repository 05/06.
+
+### 12.29 ATT-SYNC-02 UAT frontend deployment (2026-12-05)
+Old Device log source panel merged into the Synchronization panel; build `dist-att-sync-02-20261205-164922` deployed to the pinned UAT folder with rollback copy `dist-p1abc-20261205-013151-rollback-attsync02`. Browser-verified on UAT (freshness split, preview only, Sync now disabled pending D-SYNC-03, automatic sync off, company isolation). No import, migration or permission change; UAT punches 0. See knowledge repository 06/07.
+
+### 12.30 ATT-SYNC-02 preview button fix (2026-12-05)
+Preview source records is repeatable, disabled only while a request runs and restored after success or failure; `all_att_log` company-column text corrected. UI-only (`DeviceSyncPanel.tsx`); build `dist-att-sync-02b-20261205-170655` deployed with rollback `dist-p1abc-20261205-013151-rollback-attsync02b`; browser-verified. Shell focus re-verification click swallow is pre-existing and unchanged. See knowledge repository 06/07.
+
+### 12.31 Second Pro-edge pilot and GEO timestamp verification (2026-12-05)
+Audited UAT registration of the second Pro-edge pilot employee (episode from legacy joining date 2023-10-01) and the pilot card (from 2026-11-01); the first pilot retained. Preview 2026-12-05 shows the GEO check-in 15:42:54 against that employee unchanged. GEO timestamp basis recorded as verified (D-SYNC-03-GEO); biometric D-SYNC-03 still pending. No import, processing, migration or permission change. See knowledge repository 05/06/07.
+
+### 12.32 ATT-SYNC-03 source-specific import authorization (2026-12-05)
+Implemented in development/test: GEO/biometric/unknown classification, per-kind time bases, GEO company-alias check, blocked rows kept for retry, kind and basis bound to the fingerprint, optional row narrowing, Sync now behind a separate manual-sync switch. Tests 44/45 (one pre-existing unrelated failure). No migration. UAT configuration stage prepared, not run (fresh backup required). Legacy tunnel found down. See knowledge repository 05/06.
+
+### 12.33 End-of-day checkpoint (2026-12-05/06)
+- ATT-SYNC-01: legacy read-only source (tunnel-only account), pilot setup (9 VTL + 1 Pro-edge) applied in UAT earlier; imports disabled.
+- ATT-SYNC-02 / 02B: dashboard Synchronization panel (biometric vs GEO freshness, history in audit storage, retry-safe range, preview, Sync now gated) deployed to the UAT frontend and browser-verified; 02B fixed repeated previews (UI only).
+- GEO verification: a pilot GEO check-in reached all_att_log with its wall time unchanged and was previewed against the second Pro-edge pilot employee, registered in UAT through the audited registries.
+- ATT-SYNC-03 (source-specific import authorization): **development work pending UAT acceptance**. Targeted tests 44/45; one unresolved failure in PunchIdentityRegistrationTest (pre-existing expectation of an "unmapped" row before any card is registered). Backend is live on UAT through the working tree with every source blocked (no basis, manual sync off); UAT frontend build and the schedule configuration stage (shift + Friday weekly off, fresh-backup gated) are pending.
+- Open: legacy SSH tunnel down (UAT source reads 503); biometric D-SYNC-03 pending a physical device punch; GAP-P1-NW-01 pending; shell focus re-verification click swallow recorded.
+- Next steps: see knowledge repository 10_Latest_Handover.md (2026-12-06).

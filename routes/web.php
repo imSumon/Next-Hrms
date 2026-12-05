@@ -8,6 +8,7 @@ use App\Http\Controllers\AttendancePeriodController;
 use App\Http\Controllers\AttendanceRecalculationController;
 use App\Http\Controllers\AttendanceSetupController;
 use App\Http\Controllers\CompanyCalendarController;
+use App\Http\Controllers\EmployeeWeeklyOffController;
 use App\Http\Controllers\CompanyContextController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeLinkController;
@@ -65,6 +66,16 @@ Route::middleware('guest')->group(function () {
         ->name('login.store');
     // UAT-LOGIN-01: registered only for a local server started with --uat-demo-login
     // (or under unit tests); the controller still answers 404 unless the full gate is open.
+    if (app()->environment('uat')
+        && config('uat.quick_login') === true
+        && app(\App\Uat\UatQuickLogin::class)->registersRoute()) {
+        Route::post(
+            '/uat-quick-login',
+            [\App\Http\Controllers\UatQuickLoginController::class, 'store']
+        )->middleware('throttle:5,1')
+            ->name('uat-quick-login.store');
+    }
+
     if (\App\Uat\UatDemoLogin::registersRoute()) {
         Route::post('/uat-demo-login', [\App\Http\Controllers\UatDemoLoginController::class, 'store'])
             ->middleware('throttle:5,1')
@@ -76,6 +87,33 @@ Route::middleware('auth')->group(function () {
     Route::get('/company', [CompanyContextController::class, 'show'])->name('company.choose');
     Route::post('/company', [CompanyContextController::class, 'update'])->name('company.switch');
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
+
+    // M3-B: read-only platform workspace API. Outside RequireCompanyContext: it never binds a
+    // company and grants no company access (D-PLAT-02). Permissions are re-checked per request.
+    Route::get('/api/platform/me', [\App\Http\Controllers\PlatformWorkspaceController::class, 'me'])->name('api.platform.me');
+    Route::get('/api/platform/dashboard', [\App\Http\Controllers\PlatformWorkspaceController::class, 'dashboard'])->name('api.platform.dashboard');
+    Route::get('/api/platform/companies', [\App\Http\Controllers\PlatformWorkspaceController::class, 'companies'])
+        ->middleware(\App\Http\Middleware\RequirePlatformPermission::class.':'.\App\Platform\PlatformPermission::COMPANIES_VIEW)
+        ->name('api.platform.companies.index');
+
+    // M3-C: platform management (writes go through PlatformAuthority, which re-checks the
+    // exact permission and audits in the same transaction). CSRF applies to every POST.
+    Route::prefix('/api/platform')->name('api.platform.')->group(function () {
+        $perm = fn (string ...$keys): string => \App\Http\Middleware\RequirePlatformPermission::class.':'.implode('|', $keys);
+        $c = \App\Http\Controllers\PlatformManagementController::class;
+        Route::post('/companies', [$c, 'onboardCompany'])->middleware($perm(\App\Platform\PlatformPermission::COMPANIES_ONBOARD))->name('companies.store');
+        Route::post('/companies/{company}/status', [$c, 'companyStatus'])
+            ->middleware($perm(\App\Platform\PlatformPermission::COMPANIES_ACTIVATE, \App\Platform\PlatformPermission::COMPANIES_SUSPEND))->name('companies.status');
+        Route::get('/companies/{company}/memberships', [$c, 'memberships'])->middleware($perm(\App\Platform\PlatformPermission::SECURITY_MANAGE))->name('companies.memberships.index');
+        Route::post('/companies/{company}/memberships', [$c, 'authorizeMembership'])->middleware($perm(\App\Platform\PlatformPermission::SECURITY_MANAGE))->name('companies.memberships.store');
+        Route::post('/memberships/{membership}/revoke', [$c, 'revokeMembership'])->middleware($perm(\App\Platform\PlatformPermission::SECURITY_MANAGE))->name('memberships.revoke');
+        Route::get('/administrators', [$c, 'administrators'])->middleware($perm(\App\Platform\PlatformPermission::ADMINS_MANAGE))->name('administrators.index');
+        Route::post('/administrators', [$c, 'appoint'])->middleware($perm(\App\Platform\PlatformPermission::ADMINS_MANAGE))->name('administrators.store');
+        Route::post('/administrators/{administrator}/status', [$c, 'administratorStatus'])->middleware($perm(\App\Platform\PlatformPermission::ADMINS_MANAGE))->name('administrators.status');
+        Route::post('/administrators/{administrator}/grants', [$c, 'grant'])->middleware($perm(\App\Platform\PlatformPermission::ADMINS_MANAGE))->name('administrators.grants.store');
+        Route::post('/administrators/{administrator}/grants/revoke', [$c, 'revoke'])->middleware($perm(\App\Platform\PlatformPermission::ADMINS_MANAGE))->name('administrators.grants.revoke');
+        Route::get('/audit', [$c, 'audit'])->middleware($perm(\App\Platform\PlatformPermission::AUDIT_READ))->name('audit.index');
+    });
 
     Route::middleware(RequireCompanyContext::class)->group(function () {
         // PAY-M1c-T2-F1 (D-T2-01): CompanyContext is bound only by RequireCompanyContext, so the context
@@ -191,13 +229,12 @@ Route::middleware('auth')->group(function () {
                     'workDate' => '[0-9]{4}-[0-9]{2}-[0-9]{2}',
                 ])
                 ->name('api.attendance.day-results.show');
+            // ATT-FIX-01C (H9): a punch-recording writer submits; deciding needs decide_attendance_correction (below).
             Route::post('/api/attendance/corrections', [AttendanceDayResultController::class, 'jsonStoreCorrection'])->name('api.attendance.corrections.store');
-            Route::post('/api/attendance/corrections/{correction}/decision', [AttendanceDayResultController::class, 'jsonDecideCorrection'])
-                ->where('correction', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
-                ->name('api.attendance.corrections.decide');
             Route::get('/api/attendance/dashboard', [AttendanceDashboardController::class, 'jsonDashboard'])->name('api.attendance.dashboard');
             Route::get('/api/attendance/device-log/preview', [AttendanceDashboardController::class, 'jsonDeviceLogPreview'])->name('api.attendance.device-log.preview');
             Route::post('/api/attendance/device-log/import', [AttendanceDashboardController::class, 'jsonDeviceLogImport'])->name('api.attendance.device-log.import');
+            Route::get('/api/attendance/device-log/sync-status', [AttendanceDashboardController::class, 'jsonDeviceSyncStatus'])->name('api.attendance.device-log.sync-status');
             Route::post('/api/attendance/periods', [AttendancePeriodController::class, 'jsonStore'])->name('api.attendance.periods.store');
             Route::post('/api/attendance/missing-punch-requests', [AttendanceDayResultController::class, 'jsonStoreMissingPunch'])->name('api.attendance.missing-punch-requests.store');
             // ATT-CALC-UAT-09: attribution requests by a punch-recording writer.
@@ -239,10 +276,23 @@ Route::middleware('auth')->group(function () {
             ->where('period', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
             ->middleware(RequireAttendancePayrollAction::class.':'.AttendancePayrollActionGrant::HANDOFF_PERIOD)
             ->name('api.attendance.periods.payroll-handoff');
+        // ATT-FIX-04: independent missing-punch review queue.
+        Route::get('/api/attendance/missing-punch-requests', [AttendanceDayResultController::class, 'jsonPendingMissingPunches'])
+            ->middleware(RequireAttendancePayrollAction::class.':'.AttendancePayrollActionGrant::REVIEW_MISSING_PUNCH)
+            ->name('api.attendance.missing-punch-requests.index');
+
         Route::post('/api/attendance/missing-punch-requests/{missingPunch}/decision', [AttendanceDayResultController::class, 'jsonDecideMissingPunch'])
             ->where('missingPunch', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
             ->middleware(RequireAttendancePayrollAction::class.':'.AttendancePayrollActionGrant::REVIEW_MISSING_PUNCH)
             ->name('api.attendance.missing-punch-requests.decide');
+        // ATT-FIX-01C (H9): independent correction decisions need decide_attendance_correction, never
+        // the punch-recording writer grant; the requester can never decide their own correction.
+        Route::middleware(RequireAttendancePayrollAction::class.':'.AttendancePayrollActionGrant::DECIDE_ATTENDANCE_CORRECTION)->group(function () {
+            Route::get('/api/attendance/corrections', [AttendanceDayResultController::class, 'jsonPendingCorrections'])->name('api.attendance.corrections.index');
+            Route::post('/api/attendance/corrections/{correction}/decision', [AttendanceDayResultController::class, 'jsonDecideCorrection'])
+                ->where('correction', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
+                ->name('api.attendance.corrections.decide');
+        });
         // ATT-CALC-UAT-09 (P2): independent decision; needs the review_punch_attribution grant.
         Route::post('/api/attendance/punch-attributions/{attribution}/decision', [PunchAttributionController::class, 'jsonDecide'])
             ->where('attribution', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
@@ -266,6 +316,12 @@ Route::middleware('auth')->group(function () {
             Route::post('/api/attendance/calendar/weekly-off-rules/{rule}/remove', [CompanyCalendarController::class, 'jsonRemoveRule'])
                 ->where('rule', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
                 ->name('api.attendance.calendar.rules.remove');
+            // GAP-P1-WO-01: employee weekly-off assignments (individual and bulk).
+            Route::get('/api/attendance/employee-weekly-offs', [EmployeeWeeklyOffController::class, 'jsonIndex'])->name('api.attendance.employee-weekly-offs.index');
+            Route::post('/api/attendance/employee-weekly-offs', [EmployeeWeeklyOffController::class, 'jsonStore'])->name('api.attendance.employee-weekly-offs.store');
+            Route::post('/api/attendance/employee-weekly-offs/{assignment}/end', [EmployeeWeeklyOffController::class, 'jsonEnd'])
+                ->where('assignment', '[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}')
+                ->name('api.attendance.employee-weekly-offs.end');
             Route::post('/api/attendance/setup/punch-window-defaults', [AttendanceSetupController::class, 'jsonStorePunchWindowDefault'])->name('api.attendance.setup.punch-window-defaults.store');
             Route::post('/api/attendance/setup/punch-window/preview', [AttendanceSetupController::class, 'jsonPreviewPunchWindow'])->name('api.attendance.setup.punch-window.preview');
             Route::post('/api/attendance/setup/shifts', [AttendanceSetupController::class, 'jsonStoreShift'])->name('api.attendance.setup.shifts.store');

@@ -64,6 +64,26 @@ return [
             ]) : [],
         ],
 
+        // ATT-SYNC-01: legacy VLOG all_att_log, read only (account nree_vlog_ro, SELECT on
+        // that table only, reachable through the SSH tunnel on 127.0.0.1). Inert until
+        // ATTENDANCE_DEVICE_LOG_CONNECTION=legacy_device_log is set by the runtime launcher,
+        // which reads the credential from the restricted runtime folder (never from .env).
+        'legacy_device_log' => [
+            'driver' => 'mysql',
+            'host' => env('LEGACY_DEVICE_LOG_HOST', '127.0.0.1'),
+            'port' => env('LEGACY_DEVICE_LOG_PORT', '33306'),
+            'database' => env('LEGACY_DEVICE_LOG_DATABASE', 'proedgea_payrollmaster'),
+            'username' => env('LEGACY_DEVICE_LOG_USERNAME'),
+            'password' => env('LEGACY_DEVICE_LOG_PASSWORD'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? [PDO::ATTR_TIMEOUT => 10] : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

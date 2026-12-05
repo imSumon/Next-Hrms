@@ -20,15 +20,24 @@ class CompanyContextController extends Controller
     {
         $memberships = $this->activeMemberships($request);
         if ($memberships->isEmpty()) {
+            // M3-B: a platform administrator without company access returns to the platform workspace.
+            if (app(\App\Platform\PlatformAuthority::class)->administrator($request->user()) !== null) {
+                return redirect()->to(LoginController::PLATFORM_HOME);
+            }
+
             return response()->view('employees.unavailable', [], 403);
         }
 
+        // M2 (D-LOCAL-03): the current selection is shown only while it is still authorized.
+        $selected = $request->session()->get(CompanyContext::SESSION_KEY);
+
         return view('auth.company', [
             'memberships' => $memberships,
+            'selectedCompanyId' => is_string($selected) && $memberships->contains('company_id', $selected) ? $selected : null,
         ]);
     }
 
-    public function showJson(CompanyContext $context): JsonResponse
+    public function showJson(Request $request, CompanyContext $context): JsonResponse
     {
         $company = Company::query()->find($context->companyId);
         abort_if($company === null, 404);
@@ -37,7 +46,11 @@ class CompanyContextController extends Controller
 
         return response()->json([
             'company_id' => $company->id,
+            // UX-NAV-01B: the shell reads the active company's name here, not from the employee directory.
+            'company_name' => $company->company_name,
             'time_zone' => $policy?->timezone ?? null,
+            // M2: the shell offers "Switch company" only when another authorized company exists.
+            'can_switch_company' => CompanyMembership::authorizedFor((string) $request->user()->id)->count() > 1,
         ]);
     }
 
@@ -45,49 +58,29 @@ class CompanyContextController extends Controller
     {
         $companyId = $request->string('company_id')->toString();
 
-        $membership = CompanyMembership::query()
-            ->where('user_id', $request->user()->id)
+        // M2 (D-LOCAL-03): only an active membership in an active company can be selected.
+        $membership = CompanyMembership::authorizedFor((string) $request->user()->id)
             ->where('company_id', $companyId)
-            ->where('status', 'active')
             ->first();
 
         if ($membership === null) {
             throw ValidationException::withMessages([
-                'company_id' => 'That company is not an active membership.',
+                'company_id' => 'That company is not available to this account.',
             ]);
         }
 
         $request->session()->put(CompanyContext::SESSION_KEY, $membership->company_id);
 
-        return redirect()->route('employees.index');
+        // The React landing page opens the member's permission-based workspace.
+        return redirect()->to(LoginController::APPLICATION_HOME);
     }
 
     private function activeMemberships(Request $request): Collection
     {
-        return CompanyMembership::query()
-            ->where('user_id', $request->user()->id)
-            ->where('status', 'active')
+        return CompanyMembership::authorizedFor((string) $request->user()->id)
             ->with('company')
-            ->orderBy('id')
-            ->get();
-    }
-
-    private function selectedCompanyId(Request $request): ?string
-    {
-        $activeIds = CompanyMembership::query()
-            ->where('user_id', $request->user()->id)
-            ->where('status', 'active')
-            ->pluck('company_id');
-
-        $selected = $request->session()->get(CompanyContext::SESSION_KEY);
-        if (! is_string($selected) || ! $activeIds->contains($selected)) {
-            if ($activeIds->count() === 1) {
-                return $activeIds->first();
-            }
-
-            return null;
-        }
-
-        return $selected;
+            ->get()
+            ->sortBy(fn (CompanyMembership $membership): string => mb_strtolower((string) $membership->company?->company_name))
+            ->values();
     }
 }

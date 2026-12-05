@@ -2,8 +2,10 @@
 
 namespace App\Attendance;
 
+use AppmployeesmploymentEligibility;
 use App\Audit\EmployeeAuditTrail;
 use App\Models\AuditEvent;
+use App\Employees\EmploymentEligibility;
 use App\Models\Employee;
 use App\Models\Shift;
 use App\Models\ShiftAssignmentCandidate;
@@ -42,6 +44,20 @@ class ShiftAssignmentRegistry
                 throw ValidationException::withMessages(['employee_ids' => 'Every employee must belong to the active company.']);
             }
             $this->guard->assertNotFinalized($companyId, $from, $to);
+            // ATT-FIX-03 (H8-F2): a dated assignment must start inside employment and, when it has an end
+            // date, stay inside employment to its end (no gap). An open-ended assignment may outlive a
+            // later separation: attendance never counts days outside employment (H8). The whole batch is
+            // refused, naming each employee and date; nothing is saved.
+            $dates = EmploymentEligibility::datesBetween($from, $to ?? $from);
+            $outside = app(EmploymentEligibility::class)->outside($companyId, array_fill_keys($employeeIds, $dates));
+            if ($outside !== []) {
+                $codes = $employees->map(fn (Employee $employee): string => (string) $employee->employee_code)->all();
+                $first = [];
+                foreach ($outside as $row) {
+                    $first[$row['employee_id']] ??= $row;
+                }
+                throw ValidationException::withMessages(['employee_ids' => EmploymentEligibility::message('These assignments are outside employment:', array_values($first), $codes)]);
+            }
 
             $skipped = [];
             $accepted = [];

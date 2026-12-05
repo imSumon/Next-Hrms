@@ -43,6 +43,8 @@ export type RosterEntry = {
   shift_name?: string | null;
   roster_state: 'draft' | 'published' | 'imported';
   published_at: string | null;
+  /** ATT-FIX-03-F1 (D-H8-02): read-only; the date is outside the employee's employment (monthly view only). */
+  outside_employment?: boolean;
 };
 
 export type RosterMonthView = {
@@ -333,4 +335,30 @@ export function runBatch(from: string, to: string, employeeIds: string[], previe
 
 export function removeWeeklyOffRule(ruleId: string, confirmImpact: boolean) {
   return request<{ removed: string; impact: ImpactRow[] }>('POST', `/api/attendance/calendar/weekly-off-rules/${ruleId}/remove`, { confirm_impact: confirmImpact }, undefined, rosterMessages.calendarForbidden);
+}
+
+/** GAP-P1-WO-01: employee weekly-off assignments (weekday 0 = Sunday; [] = no weekly off). */
+export type EmployeeWeeklyOffRow = {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  weekdays: number[];
+  no_weekly_off: boolean;
+  effective_from: string;
+  effective_to: string | null;
+  reason: string;
+};
+
+const weeklyOffForbidden = 'Employee weekly off needs the attendance setup grant in the active company.';
+
+export function fetchEmployeeWeeklyOffs(signal?: AbortSignal): Promise<RosterResult<{ assignments: EmployeeWeeklyOffRow[] }>> {
+  return request('GET', '/api/attendance/employee-weekly-offs', undefined, signal, weeklyOffForbidden);
+}
+
+export function assignEmployeeWeeklyOff(employeeIds: string[], weekdays: number[], from: string, to: string | null, reason: string, confirmImpact: boolean): Promise<RosterResult<{ assignments: EmployeeWeeklyOffRow[]; impact: ImpactRow[] }>> {
+  return request('POST', '/api/attendance/employee-weekly-offs', { employee_ids: employeeIds, weekdays, effective_from: from, effective_to: to, reason, confirm_impact: confirmImpact }, undefined, weeklyOffForbidden);
+}
+
+export function endEmployeeWeeklyOff(id: string, effectiveTo: string, reason: string, confirmImpact: boolean): Promise<RosterResult<{ assignment: EmployeeWeeklyOffRow; impact: ImpactRow[] }>> {
+  return request('POST', `/api/attendance/employee-weekly-offs/${encodeURIComponent(id)}/end`, { effective_to: effectiveTo, reason, confirm_impact: confirmImpact }, undefined, weeklyOffForbidden);
 }

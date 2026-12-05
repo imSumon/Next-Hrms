@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import {
   attendanceMessages,
   endPunchIdentity,
@@ -17,34 +16,14 @@ import {
 import { fetchEmployeeDirectory, type DirectoryEmployee } from '../lib/employeeDirectoryApi';
 
 export function RealSessionPunchIdentitiesPage() {
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Card identities — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Card identity navigation">
-            <a className="font-semibold text-indigo-700" href="/company">Company</a>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Punch Identities'}>
+      <div className="space-y-8">
         <p className="text-sm"><Link className="font-semibold text-indigo-700" to="/session/attendance/dashboard">Back to the attendance dashboard</Link></p>
         <IdentityWorkspace />
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
 
@@ -85,7 +64,7 @@ function IdentityWorkspace() {
   if (list.status !== 'ok') {
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm" role="alert">
-        <h1 className="text-xl font-semibold">{list.status === 'unauthenticated' ? attendanceMessages.unauthenticated : list.message}</h1>
+        <h2 className="text-xl font-semibold">{list.status === 'unauthenticated' ? attendanceMessages.unauthenticated : list.message}</h2>
         {list.status === 'unauthenticated' ? <p className="mt-3"><a className="font-semibold text-indigo-700" href="/login">Open Laravel login</a></p> : null}
         {list.status === 'forbidden' && list.message === 'An active company must be selected.' ? <p className="mt-3"><a className="font-semibold text-indigo-700" href="/company">Choose a company</a></p> : null}
       </section>

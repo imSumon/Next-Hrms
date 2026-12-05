@@ -38,21 +38,21 @@ class DeviceLogSourcePreviewTest extends EmployeeDatabaseTestCase
         $outcomes = collect($first->json('rows'))->pluck('outcome', 'source_event_id')->all();
         $this->assertSame([
             'all_att_log:1' => 'importable',
-            'all_att_log:4' => 'unmapped',
             'all_att_log:5' => 'ambiguous',
-            'all_att_log:7' => 'invalid_identity',
-            'all_att_log:3' => 'possible_duplicate',
+            'all_att_log:3' => 'importable',
             'all_att_log:2' => 'already_recorded',
             'all_att_log:6' => 'invalid_timestamp',
             'all_att_log:8' => 'invalid_timestamp',
         ], $outcomes);
-        $this->assertSame(['importable' => 1, 'already_recorded' => 1, 'possible_duplicate' => 1, 'unmapped' => 1, 'ambiguous' => 1, 'invalid_timestamp' => 2, 'invalid_identity' => 1, 'invalid_source_event' => 0], $first->json('counts'));
+        $this->assertSame(['importable' => 2, 'already_recorded' => 1, 'unmapped' => 0, 'ambiguous' => 1, 'invalid_timestamp' => 2, 'invalid_identity' => 0, 'invalid_source_event' => 0, 'time_basis_unapproved' => 0, 'unknown_source' => 0, 'geo_company_mismatch' => 0], $first->json('counts'));
         foreach (array_keys($outcomes) as $sourceEventId) {
             $this->assertMatchesRegularExpression('/^all_att_log:[1-9]\d*$/', $sourceEventId);
         }
         $this->assertSame('2026-09-02T02:10:00+00:00', $first->json('rows.0.event_at'));
         $this->assertSame('SRC-1', $first->json('rows.0.employee_code'));
-        $this->assertSame('This card is also registered in another company. The shared log has no company column, so the row cannot be attributed until only one company holds the card at that time.', $first->json('rows.2.message'));
+        $this->assertSame('This card is also registered in another company. The shared log has no company column, so the row cannot be attributed until only one company holds the card at that time.', $first->json('rows.1.message'));
+        // ATT-SYNC-01 rule 7: rows of cards not registered to this company (CARD-9, blank) are never read.
+        $this->assertSame(2, $first->json('scope.registered_cards'));
         $this->assertFalse($first->json('writes_enabled'));
         $this->assertNotEmpty($first->json('blocking_decisions'));
         $this->assertSame($first->json('rows'), $second->json('rows'));
@@ -72,11 +72,39 @@ class DeviceLogSourcePreviewTest extends EmployeeDatabaseTestCase
         $response = $this->getJson('/api/attendance/device-log/preview?from=2026-09-02&to=2026-09-02')->assertOk();
 
         $rows = collect($response->json('rows'))->keyBy('source_event_id');
-        $this->assertSame('unmapped', $rows['all_att_log:1']['outcome']);
-        $this->assertNull($rows['all_att_log:1']['employee_id']);
+        // The other company holds only CARD-2: another company's cards are never read or shown.
+        $this->assertSame(['all_att_log:5'], $rows->keys()->all());
         $this->assertSame('ambiguous', $rows['all_att_log:5']['outcome']);
-        $this->assertSame('unmapped', $rows['all_att_log:2']['outcome']);
+        $this->assertNull($rows['all_att_log:5']['employee_id']);
         $this->assertSame($setup['other']->company_name, $response->json('company_name'));
+    }
+
+    public function test_device_area_never_assigns_a_card_to_the_company(): void
+    {
+        $setup = $this->scenario();
+        DB::connection('device_log_fixture')->table('all_att_log')->insert([
+            ['id' => 20, 'date' => '2026-09-02 09:30:00', 'emp_code' => 'CARD-77', 'area' => $setup['own']->company_name],
+        ]);
+
+        $rows = collect($this->getJson('/api/attendance/device-log/preview?from=2026-09-02&to=2026-09-02')->assertOk()->json('rows'));
+
+        $this->assertNull($rows->firstWhere('source_event_id', 'all_att_log:20'));
+        $this->assertNull($rows->firstWhere('identity_value', 'CARD-77'));
+    }
+
+    public function test_preview_reports_relay_freshness_and_never_claims_real_time(): void
+    {
+        $this->scenario();
+
+        $freshness = $this->getJson('/api/attendance/device-log/preview?from=2026-09-02&to=2026-09-02')->assertOk()->json('freshness');
+
+        $this->assertSame('2026-09-03 12:00:00', $freshness['checked_at']);
+        // Latest valid source row not after now; the malformed 25:61 row and future rows are skipped.
+        $this->assertSame('2026-09-02 17:30:00', $freshness['source_latest_wall_time']);
+        $this->assertSame('2026-09-02 17:30:00', $freshness['company_latest_wall_time_in_range']);
+        $this->assertSame(1110, $freshness['lag_minutes']);
+        $this->assertSame('delayed', $freshness['status']);
+        $this->assertStringContainsString('Not real-time', $freshness['relay']);
     }
 
     public function test_preview_needs_a_session_and_the_writer_grant(): void
@@ -94,7 +122,7 @@ class DeviceLogSourcePreviewTest extends EmployeeDatabaseTestCase
     {
         $this->scenario();
         DB::connection('device_log_fixture')->table('all_att_log')->insert([
-            ['id' => 0, 'date' => '2026-09-02 11:11:00', 'emp_code' => 'CARD-1', 'area' => null],
+            ['id' => 0, 'date' => '2026-09-02 11:11:00', 'emp_code' => 'CARD-1', 'area' => 'Synthetic gate', 'balid' => 9000099],
         ]);
 
         $response = $this->getJson('/api/attendance/device-log/preview?from=2026-09-02&to=2026-09-02')->assertOk();
@@ -136,6 +164,8 @@ class DeviceLogSourcePreviewTest extends EmployeeDatabaseTestCase
         config([
             'database.connections.device_log_fixture' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false],
             'attendance.device_log.connection' => 'device_log_fixture',
+            // ATT-SYNC-03: the fixture rows stand for biometric relay rows with an approved basis.
+            'attendance.device_log.time_basis.biometric' => 'Asia/Dhaka',
         ]);
         DB::purge('device_log_fixture');
         Schema::connection('device_log_fixture')->create('all_att_log', function ($table): void {
@@ -161,6 +191,7 @@ class DeviceLogSourcePreviewTest extends EmployeeDatabaseTestCase
             ['id' => 8, 'date' => '2026-09-03 18:00:00', 'emp_code' => 'CARD-1', 'area' => null],
             ['id' => 9, 'date' => '2026-09-05 08:00:00', 'emp_code' => 'CARD-1', 'area' => null],
         ]);
+        DB::connection('device_log_fixture')->table('all_att_log')->update(['area' => 'Synthetic gate', 'balid' => DB::raw('id + 9000000')]);
 
         $other = $this->company('Harbor Device Other');
         $otherEmployee = $this->employee($other, 'SRC-OTHER');

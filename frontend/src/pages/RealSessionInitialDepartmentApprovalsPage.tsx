@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Checkbox, Input, Modal, Table, Tag } from 'antd';
 import { FormAlert } from '../components/FormAlert';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import { fetchEmployeeDirectory } from '../lib/employeeDirectoryApi';
 import {
   approvalMessages,
@@ -27,33 +26,13 @@ const statusColor: Record<ApprovalStatus, string> = { active: 'green', expired: 
 const outcomeColor: Record<PreviewRow['outcome'], string> = { create: 'green', match: 'blue', excluded: 'default', conflict: 'red' };
 
 export function RealSessionInitialDepartmentApprovalsPage() {
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Initial department approvals — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Initial department approval navigation">
-            <a className="font-semibold text-indigo-700" href="/company">Company</a>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Department Approvals'}>
+      <div className="space-y-8">
         <ApprovalWorkspace />
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
 
@@ -88,7 +67,7 @@ function ApprovalWorkspace() {
     const message = list.status === 'unauthenticated' ? approvalMessages.unauthenticated : list.status === 'aborted' ? approvalMessages.error : list.message;
     return (
       <section className="rounded-xl border border-stone-200 bg-white p-6">
-        <h1 className="text-xl font-semibold">{message}</h1>
+        <h2 className="text-xl font-semibold">{message}</h2>
         {list.status === 'unauthenticated' ? <p className="mt-3"><a className="font-semibold text-indigo-700" href="/login">Open Laravel login</a></p> : null}
       </section>
     );
@@ -99,7 +78,7 @@ function ApprovalWorkspace() {
   return (
     <>
       <section>
-        <h1 className="text-2xl font-semibold">Initial department approvals</h1>
+        <h2 className="text-2xl font-semibold">Initial department approvals</h2>
         <p className="mt-1 text-sm text-stone-600">
           Company: <span className="font-semibold">{company}</span>. Approve the exact HR decision file for the initial department mapping. Approving records an
           approval only; importing employee assignments is a separate, separately authorized step that must be performed by another user.

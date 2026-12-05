@@ -48,7 +48,9 @@ class DevicePunchBatchImportTest extends EmployeeDatabaseTestCase
         $this->assertFalse($response->json('durable_exception_storage'));
         $this->assertSame('not_confirmed', $response->json('status'));
         $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', (string) $response->json('fingerprint'));
-        $this->assertSame('importable', collect($response->json('rows'))->firstWhere('source_event_id', 'all_att_log:1')['outcome']);
+        // ATT-SYNC-03: no approved biometric basis, so the row is blocked, not importable.
+        $this->assertSame('time_basis_unapproved', collect($response->json('rows'))->firstWhere('source_event_id', 'all_att_log:1')['outcome']);
+        $this->assertSame('biometric', collect($response->json('rows'))->firstWhere('source_event_id', 'all_att_log:1')['source_kind']);
         $this->assertSame('2026-09-02 08:10:00', collect($response->json('rows'))->firstWhere('source_event_id', 'all_att_log:1')['source_wall_time']);
         $this->assertSame($punchesBefore, PunchEvent::query()->whereIn('company_id', [$setup['own']->id, $setup['other']->id])->count());
     }
@@ -77,13 +79,14 @@ class DevicePunchBatchImportTest extends EmployeeDatabaseTestCase
         $this->assertTrue($response->json('import_confirmed'));
         $this->assertFalse($response->json('writes_enabled'));
         $this->assertSame('completed_with_exceptions', $response->json('status'));
-        $this->assertSame('invalid_timestamp', $rows['all_att_log:1']['outcome']);
+        // ATT-SYNC-03: without an approved biometric basis the naive row is blocked before ingestion.
+        $this->assertSame('time_basis_unapproved', $rows['all_att_log:1']['outcome']);
         $this->assertSame('2026-09-02 08:10:00', $rows['all_att_log:1']['source_wall_time']);
         $this->assertNull($rows['all_att_log:1']['event_id']);
-        $this->assertStringContainsString('UTC offset', (string) $rows['all_att_log:1']['message']);
+        $this->assertStringContainsString('D-SYNC-03', (string) $rows['all_att_log:1']['message']);
         $this->assertSame('already_recorded', $rows['all_att_log:2']['outcome']);
-        $this->assertSame('possible_duplicate', $rows['all_att_log:3']['outcome']);
-        $this->assertSame('unmapped', $rows['all_att_log:4']['outcome']);
+        $this->assertSame('time_basis_unapproved', $rows['all_att_log:3']['outcome']); // PUNCH-CONF-002: same instant would be importable; blocked without an approved basis
+        $this->assertArrayNotHasKey('all_att_log:4', $rows->all()); // unregistered card: never read (ATT-SYNC-01 rule 7)
         $this->assertSame('ambiguous', $rows['all_att_log:5']['outcome']);
         $this->assertSame(0, $response->json('counts.recorded'));
         $this->assertSame(
@@ -102,6 +105,42 @@ class DevicePunchBatchImportTest extends EmployeeDatabaseTestCase
                 ->pluck('source_event_id')
                 ->all()
         );
+    }
+
+    public function test_a_configured_source_timezone_records_the_exact_local_instant(): void
+    {
+        // ATT-SYNC-01 / D-SYNC-03 (proposed): conversion stays off unless configured.
+        $setup = $this->scenario();
+        $naiveFingerprint = $this->postJson('/api/attendance/device-log/import', ['from' => '2026-09-02', 'to' => '2026-09-03'])
+            ->assertOk()->json('fingerprint');
+        config(['attendance.device_log.time_basis.biometric' => 'Asia/Dhaka']);
+
+        $preview = $this->postJson('/api/attendance/device-log/import', ['from' => '2026-09-02', 'to' => '2026-09-03'])->assertOk();
+        $this->assertSame('Asia/Dhaka', $preview->json('time_bases.biometric'));
+        $this->assertNull($preview->json('time_bases.geo'));
+        $this->assertStringContainsString('Asia/Dhaka', (string) $preview->json('time_basis'));
+        $this->assertNotSame($naiveFingerprint, $preview->json('fingerprint'));
+        $this->assertSame(['all_att_log:2'], PunchEvent::query()->where('company_id', $setup['own']->id)
+            ->where('source_name', (string) config('attendance.device_log.source_name'))->pluck('source_event_id')->all());
+
+        // A fingerprint previewed under the naive basis cannot confirm a converted import.
+        $this->postJson('/api/attendance/device-log/import', [
+            'from' => '2026-09-02', 'to' => '2026-09-03', 'confirm' => true, 'fingerprint' => $naiveFingerprint,
+        ])->assertUnprocessable();
+
+        $rows = collect($this->postJson('/api/attendance/device-log/import', [
+            'from' => '2026-09-02', 'to' => '2026-09-03', 'confirm' => true, 'fingerprint' => $preview->json('fingerprint'),
+        ])->assertOk()->json('rows'))->keyBy('source_event_id');
+
+        $this->assertSame('recorded', $rows['all_att_log:1']['outcome']);
+        $this->assertSame('2026-09-02 08:10:00', $rows['all_att_log:1']['source_wall_time']);
+        $this->assertSame('2026-09-02T08:10:00+06:00', $rows['all_att_log:1']['event_at']);
+        $event = PunchEvent::query()->where('company_id', $setup['own']->id)->where('source_event_id', 'all_att_log:1')->sole();
+        $this->assertSame('2026-09-02T02:10:00+00:00', Carbon::parse($event->event_at)->utc()->toIso8601String());
+        $this->assertSame(0, PunchEvent::query()->where('company_id', $setup['other']->id)->where('source_event_id', 'all_att_log:1')->count());
+        $this->assertSame('already_recorded', $rows['all_att_log:2']['outcome']);
+        $this->assertArrayNotHasKey('all_att_log:4', $rows->all()); // unregistered card: never read (ATT-SYNC-01 rule 7)
+        $this->assertSame('ambiguous', $rows['all_att_log:5']['outcome']);
     }
 
     public function test_a_confirmed_retry_is_idempotent(): void
@@ -242,6 +281,8 @@ class DevicePunchBatchImportTest extends EmployeeDatabaseTestCase
             ['id' => 8, 'date' => '2026-09-03 18:00:00', 'emp_code' => 'CARD-1', 'area' => null],
             ['id' => 9, 'date' => '2026-09-05 08:00:00', 'emp_code' => 'CARD-1', 'area' => null],
         ]);
+        // ATT-SYNC-03: these rows stand for biometric relay rows (device area and UTime id present).
+        DB::connection('device_log_fixture_setup')->table('all_att_log')->update(['area' => 'Synthetic gate', 'balid' => DB::raw('id + 9000000')]);
 
         $other = $this->company('Harbor Batch Other');
         $otherEmployee = $this->employee($other, 'SRC-OTHER');
@@ -278,7 +319,7 @@ class DevicePunchBatchImportTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]));
     }
 
     private function identity(Company $company, Employee $employee, string $card): void

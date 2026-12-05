@@ -37,7 +37,11 @@ class InitialDepartmentApprovalTest extends EmployeeDatabaseTestCase
         parent::setUp();
         $this->assertSame('proedge_new_hrms_test', DB::selectOne('select current_database() as d')->d);
         $this->assertGreaterThanOrEqual(1, DB::transactionLevel(), 'The CHECK change must run inside the rollback transaction.');
-        (require base_path('database/migrations/2026_11_15_100000_add_approve_initial_employment_facts_action_grant.php'))->up();
+        // Apply the CHECK only while the migration is still pending. Once it is recorded, later
+        // migrations own the full action list and re-running it would drop their keys.
+        if (! DB::table('migrations')->where('migration', '2026_11_15_100000_add_approve_initial_employment_facts_action_grant')->exists()) {
+            (require base_path('database/migrations/2026_11_15_100000_add_approve_initial_employment_facts_action_grant.php'))->up();
+        }
     }
 
     public function test_a_valid_independent_approval_lets_another_authorized_user_import_with_full_audit(): void
@@ -282,7 +286,8 @@ class InitialDepartmentApprovalTest extends EmployeeDatabaseTestCase
 
         // An approver of one company cannot select another company to read or preview it.
         $this->actingAs($s['approver'])->withSession([CompanyContext::SESSION_KEY => $other['company']->id]);
-        $this->getJson('/api/initial-department-approvals')->assertOk()->assertJsonPath('company_id', $s['company']->id);
+        // M2 (D-LOCAL-03): an unauthorized selection is refused and never falls back to another company.
+        $this->getJson('/api/initial-department-approvals')->assertForbidden();
         $this->actingAs($other['outsider'])->withSession([CompanyContext::SESSION_KEY => $other['company']->id]);
         $this->getJson('/api/initial-department-approvals')->assertForbidden();
 

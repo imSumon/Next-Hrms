@@ -2,6 +2,7 @@
 
 namespace App\Attendance;
 
+use App\Employees\EmploymentEligibility;
 use App\Audit\EmployeeAuditTrail;
 use App\Models\AttendanceDayResult;
 use App\Models\AttendanceDayResultVersion;
@@ -76,6 +77,8 @@ class AttendanceDayProcessor
         $policy = $this->policy($companyId);
         $this->assertEmployee($companyId, $employeeId);
         $date = $this->workDate($workDate);
+        // ATT-FIX-01B (H8): a missing-punch time cannot be requested outside employment.
+        $this->assertEmployed($companyId, $employeeId, $date);
         $plan = $this->plan($companyId, $employeeId, $date, $policy);
         $window = ['from' => $plan['from'], 'to' => $plan['to']];
         $leave = $plan['off'] ? null : app(AttendanceLeaveRules::class)->approvedLeave($companyId, $employeeId, $date);
@@ -192,13 +195,17 @@ class AttendanceDayProcessor
      */
     private function evaluate(string $companyId, string $employeeId, Carbon $date, AttendancePolicy $policy): array
     {
+        $this->assertEmployed($companyId, $employeeId, $date);
         $plan = $this->plan($companyId, $employeeId, $date, $policy);
         // ATT-CALC-UAT-09: an approved attribution keeps a shared punch on its selected date only.
         [$events, $attributedHere] = $this->attributedEvents($companyId, $employeeId, $date, $this->events($companyId, $employeeId, $plan['from'], $plan['to']));
         $this->assertUnambiguous($companyId, $employeeId, $date, $policy, $plan, $events, $attributedHere);
+        // PUNCH-CONF-002 (revised): near-duplicates are suppressed for this calculation only,
+        // after the ambiguity check on all raw punches; the raw events stay unchanged.
+        [$events, $ignored] = $this->suppressNearDuplicates($events, (int) ($policy->getAttribute('duplicate_punch_seconds') ?? 0));
         $leave = $plan['off'] ? null : app(AttendanceLeaveRules::class)->approvedLeave($companyId, $employeeId, $date);
         if ($leave !== null) {
-            return $this->evaluateLeave($companyId, $employeeId, $date, $policy, $plan, $events, $leave);
+            return $this->withIgnored($this->evaluateLeave($companyId, $employeeId, $date, $policy, $plan, $events, $leave), $ignored);
         }
         // ATT-CALC-LOGIC-04: a lone punch on a working day is classified by its position in
         // the scheduled shift when the company uses by_shift_position. Non-working days and
@@ -227,7 +234,7 @@ class AttendanceDayProcessor
             $status = $incomplete ? $policy->incomplete_status_code : $policy->present_status_code;
         }
 
-        return [
+        return $this->withIgnored([
             'selected' => $selected,
             'values' => [
                 'shift_version_id' => $plan['shift_version']->id,
@@ -241,12 +248,67 @@ class AttendanceDayProcessor
                 'override_in_request_id' => $selected['in_request']?->id,
                 'override_out_request_id' => $selected['out_request']?->id,
                 'day_kind' => $plan['day_kind'] ?? null,
+                'overridden_calendar_day_kind' => $plan['overridden_calendar_day_kind'] ?? null,
                 'leave_request_id' => null,
                 'leave_portion' => null,
                 'unclassified_event_id' => $selected['unclassified']?->id,
                 'single_punch_basis' => $selected['basis'],
             ],
-        ];
+        ], $ignored);
+    }
+
+    /**
+     * PUNCH-CONF-002 (revised, PO 2026-12-05): deterministic near-duplicate grouping.
+     * Punches are taken in (event_at, id) order. A group starts at its first punch
+     * and takes every following punch at most $seconds after that first punch (the
+     * window is anchored, so a group never chains beyond $seconds). Representatives:
+     * with one group, its earliest punch (the day becomes a single punch); with more
+     * groups, the earliest punch of every group except the last, whose latest punch
+     * is kept, so first/last selection is unchanged. Every other punch is ignored
+     * for this calculation only and listed as evidence. $seconds = 0 disables it.
+     *
+     * @param  Collection<int, PunchEvent>  $events
+     * @return array{0: Collection<int, PunchEvent>, 1: list<string>}
+     */
+    private function suppressNearDuplicates(Collection $events, int $seconds): array
+    {
+        if ($seconds <= 0 || $events->count() < 2) {
+            return [$events, []];
+        }
+        $groups = [];
+        foreach ($events->values() as $event) {
+            $last = count($groups) - 1;
+            if ($last >= 0 && $groups[$last][0]->event_at->diffInSeconds($event->event_at, true) <= $seconds) {
+                $groups[$last][] = $event;
+            } else {
+                $groups[] = [$event];
+            }
+        }
+        $kept = [];
+        $ignored = [];
+        foreach ($groups as $index => $group) {
+            $representative = count($groups) > 1 && $index === count($groups) - 1 ? $group[count($group) - 1] : $group[0];
+            $kept[] = $representative;
+            foreach ($group as $event) {
+                if ($event->id !== $representative->id) {
+                    $ignored[] = (string) $event->id;
+                }
+            }
+        }
+
+        return [collect($kept)->values(), $ignored];
+    }
+
+    /**
+     * @param  array{values: array<string, mixed>, selected: array<string, mixed>}  $evaluated
+     * @param  list<string>  $ignored
+     * @return array{values: array<string, mixed>, selected: array<string, mixed>}
+     */
+    private function withIgnored(array $evaluated, array $ignored): array
+    {
+        $evaluated['values']['ignored_duplicate_event_ids'] = $ignored === [] ? null : $ignored;
+
+        return $evaluated;
     }
 
     /**
@@ -297,6 +359,7 @@ class AttendanceDayProcessor
             'override_in_request_id' => $selected['in_request']?->id,
             'override_out_request_id' => $selected['out_request']?->id,
             'day_kind' => $plan['day_kind'] ?? null,
+            'overridden_calendar_day_kind' => $plan['overridden_calendar_day_kind'] ?? null,
             'leave_request_id' => $leave['leave_request_id'],
             'leave_portion' => $leave['portion'],
             // D4: approved leave keeps the existing selection; no single-punch classification.
@@ -333,7 +396,7 @@ class AttendanceDayProcessor
         $shiftVersion = $resolved['version'];
         $zone = $this->zone($policy->timezone);
         if (! $legacyWindows) {
-            return ShiftWindow::bounds($date, $shiftVersion, $zone, app(PunchWindowDefaultRegistry::class)->forDate($companyId, $date)) + ['shift_version' => $shiftVersion, 'source' => null, 'off' => $resolved['off'], 'day_kind' => $resolved['day_kind']];
+            return ShiftWindow::bounds($date, $shiftVersion, $zone, app(PunchWindowDefaultRegistry::class)->forDate($companyId, $date)) + ['shift_version' => $shiftVersion, 'source' => null, 'off' => $resolved['off'], 'day_kind' => $resolved['day_kind'], 'overridden_calendar_day_kind' => $resolved['overridden_calendar_day_kind'] ?? null];
         }
         $sources = RosterSourceDay::query()
             ->where('company_id', $companyId)
@@ -376,8 +439,9 @@ class AttendanceDayProcessor
      *
      * Shift-based windows (default, roster, and the reference shift of a day
      * off) are checked at -2, -1, +1 and +2 days: every such window of date d
-     * lies inside [d-1 12:00, d+2 00:00) because margins are at most 720 minutes
-     * and a window is shorter than 24 hours (a company default window lies
+     * lies inside (d-1 00:00, d+2 00:00) because a window, margins included, is
+     * shorter than 24 hours and starts from a shift start on d (GAP-P1-PW-01:
+     * margins up to 1439 minutes keep this bound; a company default window lies
      * inside [d 00:00, d+2 00:00)), so a date three or more days away
      * can never share a punch. Imported legacy roster windows have no length
      * limit, so they are found by actual overlap with this window.
@@ -720,7 +784,10 @@ class AttendanceDayProcessor
                     'acting_user_id' => $actorId,
                     'status_code' => $status,
                     'incomplete' => $incomplete,
-                ] + (($values['single_punch_basis'] ?? null) === null ? [] : [
+                ] + (($values['ignored_duplicate_event_ids'] ?? null) === null ? [] : [
+                    // PUNCH-CONF-002: raw punches treated as near-duplicates in this calculation.
+                    'ignored_duplicate_event_ids' => $values['ignored_duplicate_event_ids'],
+                ]) + (($values['single_punch_basis'] ?? null) === null ? [] : [
                     // ATT-CALC-LOGIC-04: how the lone punch's side was decided, and the unresolved punch if any.
                     'single_punch_basis' => $values['single_punch_basis'],
                     'unclassified_event_id' => $values['unclassified_event_id'] ?? null,
@@ -741,6 +808,24 @@ class AttendanceDayProcessor
         }
 
         return $actorId;
+    }
+
+    /**
+     * ATT-FIX-01B (H8): no attendance result outside the employee's employment dates
+     * (calculation, preview, recalculation, missing-punch application and freshness all
+     * evaluate through here). ATT-FIX-01B2: undetermined eligibility (no recorded episode)
+     * is refused as well; the period report lists such employees as a closing blocker.
+     */
+    private function assertEmployed(string $companyId, string $employeeId, Carbon $date): void
+    {
+        $eligible = app(EmploymentEligibility::class)->eligibleOn($companyId, $employeeId, $date->toDateString());
+        if ($eligible === null) {
+            // ATT-FIX-01B2: no recorded employment episode, so eligibility is undetermined.
+            throw ValidationException::withMessages(['employee_id' => EmploymentEligibility::UNDETERMINED]);
+        }
+        if ($eligible === false) {
+            throw ValidationException::withMessages(['work_date' => EmploymentEligibility::NOT_EMPLOYED]);
+        }
     }
 
     private function assertEmployee(string $companyId, string $employeeId): void

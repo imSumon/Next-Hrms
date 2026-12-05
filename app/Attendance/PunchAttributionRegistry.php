@@ -283,7 +283,8 @@ class PunchAttributionRegistry
 
     /**
      * The two attendance dates whose punch windows contain the punch, from the
-     * current schedule. A window lies inside [d-1 12:00, d+2 00:00), so the
+     * current schedule. A window lies inside (d-1 00:00, d+2 00:00) (shorter
+     * than 24 hours, margins up to 1439 minutes; GAP-P1-PW-01), so the
      * punch's local date and its neighbours are enough to examine.
      *
      * @return array{0: string, 1: string}

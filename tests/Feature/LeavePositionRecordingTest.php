@@ -21,6 +21,7 @@ class LeavePositionRecordingTest extends EmployeeDatabaseTestCase
     {
         $north = $this->company('Synthetic North Workshop');
         $this->signInFor($north, true, 'active', true);
+        $before = LeaveType::query()->count();
 
         $this->getJson('/api/leave-types')
             ->assertForbidden()
@@ -29,7 +30,9 @@ class LeavePositionRecordingTest extends EmployeeDatabaseTestCase
             'name' => 'Annual',
             'status' => 'Active',
         ])->assertForbidden();
-        $this->assertSame(0, LeaveType::query()->count());
+        // Persistent test-database companies may hold leave types; nothing may be written anywhere.
+        $this->assertSame(0, LeaveType::query()->where('company_id', $north->id)->count());
+        $this->assertSame($before, LeaveType::query()->count());
     }
 
     public function test_an_owner_named_writer_can_record_types_positions_and_movements(): void

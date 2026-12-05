@@ -145,10 +145,13 @@ class SetMembershipStatusCommandTest extends EmployeeDatabaseTestCase
 
         // HTTP requests run as 'testing' (Laravel skips CSRF only there); the command needs 'local'.
         $this->app['env'] = 'testing';
+        // M2 (D-LOCAL-03): a single membership is no longer selected automatically.
+        $this->actingAs($user)->getJson('/api/employees')->assertForbidden();
+        $this->actingAs($user)->post('/company', ['company_id' => $company->id])->assertRedirect('/session');
         $this->actingAs($user)->getJson('/api/employees')->assertOk();
         // Active and granted: authorization passes; the empty artifact is then rejected (422), so no approval is recorded.
         $this->actingAs($user)->postJson('/api/initial-department-approvals', ['artifact' => '{}'])->assertUnprocessable();
-        $this->actingAs($user)->post('/company', ['company_id' => $company->id])->assertSessionHasNoErrors()->assertRedirect(route('employees.index'));
+        $this->actingAs($user)->post('/company', ['company_id' => $company->id])->assertSessionHasNoErrors()->assertRedirect('/session');
         $this->actingAs($user)->get('/company')->assertOk();
         $this->assertSame($approvals, AuditEvent::query()->where('subject_kind', AuditEvent::SUBJECT_INITIAL_DEPARTMENT_APPROVAL)->count());
 

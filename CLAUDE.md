@@ -1,6 +1,6 @@
 # Next-HRMS — Claude Code Project Handover
 
-> Status snapshot: 2026-11-12. This document is a handover based on prior development discussions, **not** a fresh repository audit. Verify file paths, behavior, and current Git status before relying on them.
+> Status snapshot: 2026-11-12 (historical). Current state: see the central project knowledge folder below. This document is a handover based on prior development discussions, **not** a fresh repository audit. Verify file paths, behavior, and current Git status before relying on them.
 
 ## Mission and scope
 
@@ -24,6 +24,16 @@ The earlier standalone Next-HRMS React prototype is a design/UAT reference, **no
 9. Do not expose source code, credentials, employee records, or private client data to external providers without approval and a privacy review. Never print secrets.
 10. Preserve stable UAT URLs and exact release/version display when working on prototype releases; no UAT/production changes without approval.
 
+## Resource optimization and backup policy — mandatory (PO, 2026-11-29)
+
+- No automatic backups for every development gate.
+- Reuse existing verified backups and recovery checkpoints (including Git checkpoints) where sufficient.
+- No routine UI, frontend or recoverable source-code backups; never back up `node_modules`, `vendor`, build artifacts or caches.
+- If a critical change cannot be safely recovered otherwise, explain why and request approval for a targeted backup first.
+- Verified database backups remain required before migrations, destructive operations or significant irreversible data changes.
+- No full project backups without explicit approval.
+- Avoid repeated assessments, scans, duplicate evidence and unnecessary token consumption.
+
 ## Known architecture and rules
 
 ### Attendance
@@ -41,6 +51,8 @@ The earlier standalone Next-HRMS React prototype is a design/UAT reference, **no
 
 ## Last verified coding milestone
 
+> Historical (2026-11-12). The current milestone is in the knowledge folder's `06_Development_Status.md` and `10_Latest_Handover.md`.
+
 A targeted regression test was added to:
 `tests/Feature/RosterWorkflowTest.php`
 
@@ -56,26 +68,24 @@ Previous command:
 
 Important test setup: `RosterWorkflowTest` extends `EmployeeDatabaseTestCase`; its `createApplication()` previously selected PostgreSQL **`proedge_new_hrms_test`** with `DatabaseTransactions`, overriding an apparent SQLite configuration in `phpunit.xml`. Recheck this before running any tests.
 
-## Current unfinished task — start here
+## Start here — central project knowledge (mandatory)
 
-**Step 19: Read-only investigation of organizational hierarchy for Monthly Roster Reporting Unit/Branch filters.**
+The authoritative, continuously maintained project record is:
+`D:\Project -All\Proedge HRMS\NREE-HRMS-Project-Knowledge`
+(private repository: `imSumon/NREE-HRMS-Project-Knowledge`).
 
-Prior inspection found:
-- Frontend `RealSessionRosterPlanningPage.tsx`: month selector, department filter, pagination, draft/published/imported status.
-- Backend `RosterController::jsonMonth` and `RosterRegistry::monthly()`: month, `department_id`, page; no Unit/Branch filter identified.
-- `app/Models/Employee.php`: `department_id` and `department()` relationship; no directly visible `unit_id` or `branch_id` in the earlier inspection.
+At the start of every session, read in this order:
+1. `00_Project_Master_Index.md`
+2. `10_Latest_Handover.md`
+3. The relevant approved decisions in `05_Decision_Register.md`
+4. The relevant architecture and business rules (`03`, `04`, `13`, …)
+5. The current authorized development gate given by the Product Owner
 
-### First task instructions for Claude Code
-
-**READ ONLY. Do not edit files or run migrations/tests.**
-
-1. Confirm relevant file locations with **targeted** file discovery, not a repo-wide dump.
-2. Inspect only the employee organizational assignment model(s), related org hierarchy models, and relevant migrations/relationships. Determine whether Unit and Branch already exist under those or different names, and how employees are associated with them.
-3. Check how company scope is enforced for those assignments.
-4. Report: existing fields/relations, gaps, exact file paths, and **the smallest safe implementation proposal** for Unit/Branch filters across UI/API/query, without making changes.
-5. Stop and wait for user approval before implementation.
-
-Do **not** assume Unit/Branch need new database columns. A universal HRMS may represent them through configurable organizational levels.
+After each accepted development gate, update the knowledge folder (per `11_Knowledge_Maintenance_Protocol.md`):
+changes completed, approved decisions, tests and verification results (implemented / test-verified /
+browser-verified / UAT-verified kept distinct), open issues, remaining work, and the next authorized task.
+Also add one concise entry to section 12 of `docs/UNIVERSAL_HRMS_PAY_M1C_MASTER_HANDOVER.md`.
+Never treat chat memory as the project record; never record secrets or real personal data there.
 
 ## Relevant previous development baseline (verify before use)
 

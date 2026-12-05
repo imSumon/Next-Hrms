@@ -496,14 +496,35 @@ class UatStorageAclTest extends TestCase
         foreach (['Set-Acl', 'icacls', 'New-Item', 'Remove-Item', 'Set-Item', 'Out-File', 'SetAccessRule', 'takeown', 'Invoke-Expression', 'SetSecurityInfo', 'exit ', '-Recurse', 'Get-ChildItem'] as $forbidden) {
             $this->assertStringNotContainsStringIgnoringCase($forbidden, $script, $forbidden);
         }
-        // Every entry is read through one handle that does not follow reparse points.
-        $this->assertStringContainsString('0x02000000 | 0x00200000', $script);
-        $this->assertStringContainsString('GetSecurityInfo(handle, 1, 0x1 | 0x4', $script);
+        // Native implementation is in the separately verified precompiled helper.
+        // Native source and behavior require separate verification.
         $this->assertStringContainsString('RawSecurityDescriptor', $script);
         $this->assertStringContainsString("'null'", $script);
         $this->assertStringContainsString("'empty'", $script);
-        // Only ERROR_FILE_NOT_FOUND (2) and ERROR_PATH_NOT_FOUND (3) count as a deleted entry.
-        $this->assertSame(2, substr_count($script, 'error == 2 || error == 3'));
+        $this->assertStringNotContainsStringIgnoringCase('Add-Type', $script);
+        $this->assertStringContainsString('C:\\ProgramData\\NREE-HRMS\\UAT\\Native\\HrmsUatPathProbe.dll', $script);
+        $this->assertStringContainsString('$helperBytes.Length -ne 5632', $script);
+
+        // Read, hash, reject mismatches, then load the same verified bytes.
+        $sequence = [
+            '$helperBytes = [IO.File]::ReadAllBytes($helperFile)',
+            '$sha.ComputeHash($helperBytes)',
+            "if (\$helperHash -cne '5A5FBB092353750237F696DF9A60708920FE032541589410C5DB6359242F5A1A')",
+            "throw 'helper_integrity'",
+            '$assembly = [Reflection.Assembly]::Load($helperBytes)',
+        ];
+
+        $previous = -1;
+        foreach ($sequence as $expression) {
+            $position = strpos($script, $expression);
+            $this->assertNotFalse($position, $expression);
+            $this->assertGreaterThan($previous, $position, $expression);
+            $previous = $position;
+        }
+
+        $this->assertStringContainsString('[HrmsUatPathProbe]::Snapshot($full)', $script);
+        $this->assertStringContainsString('[HrmsUatPathProbe]::Missing($item[1])', $script);
+        $this->assertStringContainsString('[HrmsUatPathProbe]::Snapshot($item[1])', $script);
         $this->assertStringContainsString("if (\$snap[0] -eq 'missing' -and -not \$isRequired)", $script);
         $this->assertStringContainsString("throw 'replaced'", $script);
         $this->assertStringContainsString('-not $child.reparse', $script, 'never descends into a reparse point');

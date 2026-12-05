@@ -40,7 +40,7 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
         $this->post('/login', [
             'email' => 'CLERK@example.test',
             'password' => 'synthetic-passphrase-1',
-        ])->assertRedirect('/employees');
+        ])->assertRedirect('/company'); // M2 (D-LOCAL-03): company selection follows every sign-in.
         $this->assertNotSame($before, session()->getId());
         $this->assertAuthenticatedAs($user);
 
@@ -143,8 +143,12 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
             'employee_code' => 'SYN-1',
             'display_name' => 'North Ada Sample',
         ]);
+        // UX-NAV-01B: a member with no employee or operational grant is self-service only.
         $this->signInFor($company, false);
+        $this->get('/employees')->assertForbidden()->assertDontSee('North Ada Sample');
+        $this->getJson('/api/employees')->assertForbidden()->assertJsonMissing(['display_name' => 'North Ada Sample']);
 
+        $this->signInAsDirectoryViewer($company);
         $this->get('/employees')->assertOk()->assertSee('North Ada Sample')->assertDontSee('Add employee');
         $this->get('/employees/create')->assertForbidden()->assertSee('Employee changes are not authorized');
         $this->post('/employees', [
@@ -201,7 +205,7 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
             'employee_code' => 'SYN-1',
             'display_name' => 'South Ada Sample',
         ]);
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
 
         $this->get('/employees?company_id='.$south->id)
             ->assertOk()
@@ -267,7 +271,7 @@ class AuthenticationAndMembershipTest extends EmployeeDatabaseTestCase
             ->assertDontSee('Synthetic East Workshop');
 
         $this->post('/company', ['company_id' => $east->id])->assertSessionHasErrors('company_id');
-        $this->post('/company', ['company_id' => $south->id])->assertRedirect('/employees');
+        $this->post('/company', ['company_id' => $south->id])->assertRedirect('/session');
         $this->get('/employees')
             ->assertOk()
             ->assertSee('South Ada Sample')

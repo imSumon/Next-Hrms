@@ -2,6 +2,7 @@
 
 namespace App\Attendance;
 
+use App\Employees\EmploymentEligibility;
 use App\Audit\EmployeeAuditTrail;
 use App\Models\AttendanceDayResultVersion;
 use App\Models\AttendancePayrollHandoff;
@@ -173,6 +174,20 @@ class AttendancePeriodRegistry
             $examples = implode('; ', array_map(fn (array $day): string => ($day['employee_code'] ?? $day['employee_id']).' '.$day['work_date'], array_slice($unclassified, 0, 5)));
             $blockers[] = count($unclassified).' employee-days have a single punch that could not be classified as in or out. Approve a missing-punch time for the other side; a status correction alone does not resolve it. Examples:'.$examples.'.';
         }
+        // ATT-FIX-01B (H8): results outside employment dates are never closed or handed off, and
+        // they are not deleted or rewritten here; resolving them is a separate authorized step.
+        if (($report['ineligible_results'] ?? []) !== []) {
+            $examples = implode('; ', array_map(fn (array $day): string => ($day['employee_code'] ?? $day['employee_id']).' '.$day['work_date'], array_slice($report['ineligible_results'], 0, 5)));
+            $blockers[] = count($report['ineligible_results']).' employee-days have attendance results outside the employment dates of the employee. They cannot be closed or handed to payroll. Examples: '.$examples.'.';
+        }
+        if (($report['employees_without_employment_record'] ?? []) !== []) {
+            $examples = implode('; ', array_map(fn (array $row): string => $row['employee_code'] ?? $row['employee_id'], array_slice($report['employees_without_employment_record'], 0, 5)));
+            $blockers[] = count($report['employees_without_employment_record']).' employees have a shift or attendance results but no recorded employment period, so their eligibility cannot be determined. Record their joining date (employment episode). Examples: '.$examples.'.';
+        }
+        if (($report['unscheduled_employees'] ?? []) !== []) {
+            $examples = implode('; ', array_map(fn (array $row): string => ($row['employee_code'] ?? $row['employee_id']).' ('.$row['eligible_days'].' days)', array_slice($report['unscheduled_employees'], 0, 5)));
+            $blockers[] = count($report['unscheduled_employees']).' employees were employed in this period but have no shift assignment or published roster, so none of their days are expected. Assign a shift, then calculate. Examples: '.$examples.'.';
+        }
 
         return $blockers;
     }
@@ -279,6 +294,16 @@ class AttendancePeriodRegistry
             }
             $policy = app(AttendanceDayProcessor::class)->policy($companyId);
             $results = $this->report->results($companyId, $period->period_start->toDateString(), $period->period_end->toDateString());
+            // ATT-FIX-01B (H8): a period finalized before this check may still hold results outside
+            // employment dates; no payroll line (and so no absence deduction) is created from them.
+            $ranges = app(EmploymentEligibility::class)->ranges($companyId);
+            // ATT-FIX-01B2: results of an employee with no recorded employment period are refused too.
+            $outside = $results->filter(fn ($result): bool => ! isset($ranges[$result->employee_id]) || ! EmploymentEligibility::covers($ranges[$result->employee_id], $result->work_date->toDateString()));
+            if ($outside->isNotEmpty()) {
+                throw ValidationException::withMessages([
+                    'period_state' => $outside->count().' employee-days in this period have attendance results outside the employment dates of the employee, or for an employee with no recorded employment period. Payroll handoff is refused until they are resolved.',
+                ]);
+            }
             $counts = array_fill_keys(AttendancePeriodReport::CLASSES, 0);
             $late = 0;
             $leaveUnits = 0;

@@ -108,10 +108,10 @@ class PunchLogImportTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create([
+        return $this->employedSince(Employee::query()->create([
             'company_id' => $company->id,
             'employee_code' => $code,
             'display_name' => 'Synthetic '.$code,
-        ]);
+        ]));
     }
 }

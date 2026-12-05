@@ -360,7 +360,7 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
             'reason' => 'Synthetic approval',
         ])->assertCreated();
         $checker = $this->signInFor($company['company'], false);
-        $this->grant($checker, $company['company']);
+        $this->grantCorrectionDecision($company['company'], $checker);
         $this->postJson('/api/attendance/corrections/'.$rejected->json('id').'/decision', [
             'decision' => 'rejected',
         ])->assertOk()->assertJsonPath('correction_state', 'rejected');
@@ -371,6 +371,8 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
         $this->assertSame($rejectedBefore, AttendanceDayResult::query()->where('employee_id', $rejectedEmployee->id)->value('current_version_id'));
         $this->assertSame(1, AttendanceDayResultVersion::query()->where('employee_id', $rejectedEmployee->id)->count());
         $this->assertSame(0, AttendanceCorrectionValue::query()->where('attendance_correction_id', $rejected->json('id'))->where('value_stage', 'approved')->count());
+        // ATT-FIX-01C (H9): the decider holds only the decision grant; the operator (writer) reads the day.
+        $this->actingAs($company['user']);
         $approvedDetail = $this->getJson('/api/attendance/day-results/'.$approvedEmployee->id.'/2026-09-02')->assertOk();
         $this->assertCount(2, $approvedDetail->json('versions'));
         $this->assertSame('SL', $approvedDetail->json('versions.1.status_code'));
@@ -400,6 +402,8 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
         $pointer = AttendanceDayResult::query()->where('employee_id', $employees['SYN-CC-1']->id)->value('current_version_id');
         $versions = AttendanceDayResultVersion::query()->where('company_id', $company['company']->id)->count();
 
+        // ATT-FIX-01C (H9): the requester also holds the decision grant; deciding their own correction is still refused.
+        $this->grantCorrectionDecision($company['company'], $company['user']);
         foreach (['approved', 'rejected'] as $decision) {
             $this->postJson('/api/attendance/corrections/'.$first.'/decision', ['decision' => $decision])
                 ->assertStatus(422)
@@ -414,6 +418,8 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
         $this->assertSame([['approved', $company['user']->id], ['rejected', $company['user']->id]], $refusals->map(fn (AuditEvent $event): array => [$event->new_value['decision'], $event->new_value['acting_user_id']])->sortBy(0)->values()->all());
 
         $other = $this->preparedCompany('Harbor Correction Other', ['correction_fields' => 'status_code']);
+        // A decider of another company (holding the grant there) cannot reach this company's correction.
+        $this->grantCorrectionDecision($other['company'], $other['user']);
         $this->postJson('/api/attendance/corrections/'.$second.'/decision', ['decision' => 'approved'])
             ->assertStatus(422)
             ->assertJsonPath('errors.correction_id.0', 'There is no submitted correction to decide.');
@@ -421,7 +427,7 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
         $this->assertNotSame($other['company']->id, $company['company']->id);
 
         $checker = $this->signInFor($company['company'], false);
-        $this->grant($checker, $company['company']);
+        $this->grantCorrectionDecision($company['company'], $checker);
         $this->postJson('/api/attendance/corrections/'.$first.'/decision', ['decision' => 'approved'])->assertOk()->assertJsonPath('correction_state', 'applied');
         $this->postJson('/api/attendance/corrections/'.$second.'/decision', ['decision' => 'rejected'])->assertOk()->assertJsonPath('correction_state', 'rejected');
         $this->assertSame([$checker->id, $checker->id], [AttendanceCorrection::query()->find($first)->decided_by_user_id, AttendanceCorrection::query()->find($second)->decided_by_user_id]);
@@ -578,11 +584,11 @@ class AttendanceWorkflowTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code, string $name): Employee
     {
-        return Employee::query()->create([
+        return $this->employedSince(Employee::query()->create([
             'company_id' => $company->id,
             'employee_code' => $code,
             'display_name' => $name,
-        ]);
+        ]));
     }
 
     private function shift(Company $company, string $name, string $start, string $end, bool $crossesMidnight): Shift

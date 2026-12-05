@@ -141,8 +141,40 @@ export function submitAttendanceCorrection(employeeId: string, workDate: string,
   });
 }
 
+/** ATT-FIX-01C (H9): a submitted correction as an independent decider sees it. */
+export type PendingCorrection = {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  display_name: string | null;
+  work_date: string;
+  original_status_code: string | null;
+  requested_status_code: string | null;
+  reason: string;
+  requested_by_user_id: string;
+  requested_by_name: string | null;
+  can_decide: boolean;
+};
+
+/** Guarded by decide_attendance_correction; 403 for everyone else. */
+export function fetchPendingCorrections(signal?: AbortSignal): Promise<AttendanceReadResult<{ company_name: string; data: PendingCorrection[] }>> {
+  return readJson('/api/attendance/corrections', signal);
+}
+
 export function decideAttendanceCorrection(correctionId: string, decision: 'approved' | 'rejected'): Promise<AttendanceWriteResult<AttendanceCorrection>> {
   return writeJson(`/api/attendance/corrections/${correctionId}/decision`, { decision });
+}
+
+export type PendingMissingPunch = MissingPunchRequest & {
+  employee_code: string | null;
+  display_name: string | null;
+  requested_by_name: string | null;
+  can_decide: boolean;
+};
+
+/** ATT-FIX-04: guarded by review_missing_punch. */
+export function fetchPendingMissingPunches(signal?: AbortSignal): Promise<AttendanceReadResult<{ company_name: string; data: PendingMissingPunch[] }>> {
+  return readJson('/api/attendance/missing-punch-requests', signal);
 }
 
 export function submitMissingPunch(employeeId: string, workDate: string, side: 'in' | 'out', requestedEventAt: string, reason: string): Promise<AttendanceWriteResult<MissingPunchRequest>> {
@@ -279,12 +311,85 @@ export type DeviceLogPreview = {
     employee_id: string | null;
     employee_code: string | null;
     source_area: string | null;
+    // ATT-SYNC-03: source classification and the approved basis applied to the row.
+    source_kind?: 'geo' | 'biometric' | 'unknown';
+    source_company_alias?: string | null;
+    time_basis?: string | null;
     outcome: string;
     message: string | null;
   }>;
   writes_enabled: boolean;
+  scope?: { registered_cards: number; rule: string };
+  freshness?: {
+    relay: string;
+    checked_at: string;
+    source_latest_wall_time: string | null;
+    company_latest_wall_time_in_range: string | null;
+    lag_minutes: number | null;
+    delay_threshold_minutes: number;
+    status: 'recent' | 'delayed' | 'no_data';
+  } & RelayFreshness;
   blocking_decisions: string[];
 };
+
+// ATT-SYNC-02: biometric and GEO relays reported apart; connectivity is a separate signal.
+export type RelayFreshness = {
+  connectivity?: 'ok' | 'failed';
+  message?: string;
+  relays_split?: boolean;
+  biometric?: { latest_wall_time: string | null; lag_minutes: number | null; status: 'recent' | 'delayed' | 'no_data'; guidance: string };
+  geo?: { latest_wall_time: string | null; last_scheduled_relay: string | null; next_scheduled_relay: string | null; status: 'scheduled'; guidance: string };
+};
+
+export type DeviceSyncSummary = { read: number; imported: number; duplicate: number; skipped: number; blocked?: number; failed: number };
+
+export type DeviceSyncRun = {
+  action: 'device_import_completed' | 'device_import_failed';
+  acted_at: string | null;
+  status: string | null;
+  from: string | null;
+  to: string | null;
+  summary?: DeviceSyncSummary;
+  retry_from?: string | null;
+  failure?: string;
+};
+
+export type DeviceSyncStatus = {
+  company_name: string;
+  source: DeviceLogSourceState;
+  freshness: (Partial<NonNullable<DeviceLogPreview['freshness']>> & RelayFreshness) | null;
+  time_basis_approved: boolean;
+  time_bases?: { geo: string | null; biometric: string | null };
+  manual_sync_enabled?: boolean;
+  can_import: boolean;
+  sync_enabled: boolean;
+  sync_blocked_reason: string | null;
+  last_successful_sync: DeviceSyncRun | null;
+  last_attempt: DeviceSyncRun | null;
+  suggested_range: { from: string | null; to: string; reasons: string[] };
+  automatic_sync: { enabled: boolean; note: string };
+  upstream_refresh: string;
+};
+
+export type DeviceImportResult = DeviceLogPreview & {
+  fingerprint: string;
+  import_confirmed: boolean;
+  status: string;
+  summary?: DeviceSyncSummary;
+};
+
+export function fetchDeviceSyncStatus(signal?: AbortSignal): Promise<AttendanceReadResult<DeviceSyncStatus>> {
+  return readJson('/api/attendance/device-log/sync-status', signal);
+}
+
+/** Preview through the import endpoint without confirming: returns the fingerprint, writes nothing. */
+export function previewDeviceImport(from: string, to: string): Promise<AttendanceWriteResult<DeviceImportResult>> {
+  return writeJson('/api/attendance/device-log/import', { from, to });
+}
+
+export function confirmDeviceImport(from: string, to: string, fingerprint: string): Promise<AttendanceWriteResult<DeviceImportResult>> {
+  return writeJson('/api/attendance/device-log/import', { from, to, confirm: true, fingerprint });
+}
 
 export function fetchAttendanceDashboard(date: string | null, signal?: AbortSignal): Promise<AttendanceReadResult<AttendanceDashboard>> {
   return readJson(date ? `/api/attendance/dashboard?date=${encodeURIComponent(date)}` : '/api/attendance/dashboard', signal);
@@ -308,7 +413,7 @@ export type AttendanceSetupPolicy = {
   punch_selection: string;
   /** ATT-WINDOW-02B-3A: true once attendance has been calculated for the company; the timezone can then no longer change. */
   timezone_locked?: boolean;
-  /** ATT-WINDOW-02B-3C-2: read-only here; setup has no contract that changes these four. */
+  /** ATT-FIX-01A (B1): weekly-off codes, editable in the policy form; the other two below stay read-only. */
   non_working_status_code?: string | null;
   non_working_attended_status_code?: string | null;
   /** '' when no correction is allowed; 'status_code' when HR may correct the status. */
@@ -316,6 +421,8 @@ export type AttendanceSetupPolicy = {
   missing_punch_requests?: boolean;
   /** ATT-CALC-LOGIC-03: no UI control yet. */
   single_punch_rule?: SinglePunchRule;
+  /** PUNCH-CONF-002: near-duplicate punch window in seconds used only during calculation; 0 = off. */
+  duplicate_punch_seconds?: number;
 };
 
 /** ATT-WINDOW-02B-1/3A: one effective-dated company Attendance Punch Time Range. Times are HH:MM:SS. */
@@ -377,6 +484,15 @@ export type AttendancePolicyInput = {
   holiday_attended_status_code: string;
   /** ATT-CALC-LOGIC-03 (D5): optional; when omitted the stored rule is kept. */
   single_punch_rule?: SinglePunchRule;
+  /** ATT-FIX-01A (B1): optional; sent only when changed, '' clears. Omitted keeps the stored code. */
+  non_working_status_code?: string;
+  non_working_attended_status_code?: string;
+  /** ATT-FIX-02 (B2): optional; sent only when changed. 'status_code' allows status corrections, '' allows none. */
+  correction_fields?: '' | 'status_code';
+  /** ATT-FIX-02 (B2): optional; sent only when changed. */
+  missing_punch_requests?: boolean;
+  /** PUNCH-CONF-002: optional; sent only when changed. 0 disables suppression. */
+  duplicate_punch_seconds?: number;
 };
 
 export type ShiftVersionInput = {
@@ -570,6 +686,10 @@ export type AttendanceReport = {
   unclassified_punches?: UnclassifiedPunchRow[];
   /** ATT-CALC-UAT-09: submitted punch attributions touching the range; they block finalization. */
   pending_punch_attributions?: PunchAttributionRow[];
+  /** ATT-FIX-01B / 01B2 (H8): employment checks; each list blocks finalization and payroll handoff. */
+  ineligible_results?: Array<{ employee_id: string; employee_code: string | null; work_date: string; status_code: string | null }>;
+  unscheduled_employees?: Array<{ employee_id: string; employee_code: string | null; eligible_days: number }>;
+  employees_without_employment_record?: Array<{ employee_id: string; employee_code: string | null }>;
   raw_event_count: number;
   selected_event_count: number;
 };

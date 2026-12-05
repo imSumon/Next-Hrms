@@ -80,6 +80,12 @@ class PunchWindowPreview
                 ? 'Only minutes after the shift end are set, so punches before the shift starts at '.$this->clock($range['shift_start']).' are not accepted.'
                 : 'Only minutes before the shift start are set, so punches after the shift ends at '.$this->clock($range['shift_end']).' are not accepted.');
         }
+        // GAP-P1-PW-01: a range that runs into the next calendar day keeps those
+        // early-morning punches on this (shift start) date; say so explicitly.
+        $nextDay = Carbon::parse($date->toDateString().' 00:00:00', $zone)->addDay();
+        if ($range['source'] === 'shift_specific_punch_time' && ! $version->crosses_midnight && $range['to']->greaterThanOrEqualTo($nextDay)) {
+            $findings[] = $this->finding('LONG_AFTER_WINDOW', 'info', 'Punches are accepted until '.$this->moment($range['to']).', on the next calendar day. Those punches count for '.$date->toDateString().', the shift start date; a punch that also falls inside the next date\'s range is refused as ambiguous, never guessed.');
+        }
         if (in_array($range['source'], ['whole_calendar_day', 'shift_hours_only'], true)) {
             $findings[] = $this->finding('NO_COMPANY_DEFAULT', 'info', $range['source'] === 'whole_calendar_day'
                 ? 'No company Attendance Punch Time Range applies on this date, so the whole calendar day is used.'
@@ -282,7 +288,12 @@ class PunchWindowPreview
     {
         $zone = $context['zone'];
         $dayStart = Carbon::parse($date->toDateString().' 00:00:00', $zone);
-        $required = [-1 => true, 1 => true, -2 => $range['from']->lessThan($dayStart), 2 => $range['to']->greaterThanOrEqualTo($dayStart->copy()->addDay()->setTime(12, 0))];
+        // GAP-P1-PW-01: margins may reach 1439 minutes (window still < 24 h), so a
+        // date d+2 range opens no earlier than d+2 00:00 plus the earliest
+        // (start - before margin) of this company's shift versions or the
+        // proposal. d+2 is needed only when this range reaches that moment.
+        $earliestD2 = $dayStart->copy()->addDays(2)->addMinutes($this->earliestOpeningOffset($context));
+        $required = [-1 => true, 1 => true, -2 => $range['from']->lessThan($dayStart), 2 => $range['to']->greaterThanOrEqualTo($earliestD2)];
         $rows = [];
         $missing = [];
         $provided = 0;
@@ -376,6 +387,37 @@ class PunchWindowPreview
      * @param  array<string, mixed>  $context
      * @param  list<array<string, string>>  $findings
      */
+    /**
+     * GAP-P1-PW-01: minutes from a date's 00:00 to the earliest moment any range
+     * of that date can open (never later than 0: company default and no-margin
+     * ranges open on their own date).
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private function earliestOpeningOffset(array $context): int
+    {
+        $earliest = 0;
+        $versions = ShiftVersion::query()->where('company_id', $context['company_id'])->whereNotNull('punch_before_start_minutes')->get(['start_time', 'punch_before_start_minutes']);
+        foreach ($versions as $version) {
+            $earliest = min($earliest, $this->minutesOfDay($version->start_time) - (int) $version->punch_before_start_minutes);
+        }
+        if ($context['margins'] !== null && $context['margins']['before'] !== null) {
+            $earliest = min($earliest, $this->minutesOfDay($context['primary']->start_time) - (int) $context['margins']['before']);
+        }
+
+        return $earliest;
+    }
+
+    private function minutesOfDay(mixed $time): int
+    {
+        $text = $time instanceof \DateTimeInterface ? $time->format('H:i:s') : (string) $time;
+        if (preg_match('/(\d{2}):(\d{2})(?::\d{2})?$/', $text, $match) !== 1) {
+            return 0;
+        }
+
+        return (int) $match[1] * 60 + (int) $match[2];
+    }
+
     private function marginProposalFindings(array $context, ShiftVersion $version, array &$findings): void
     {
         $margins = $context['margins'];

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card, DatePicker, Space, Table, Tag } from 'antd';
 import dayjs from 'dayjs';
+import { CompactInfo } from '../components/CompactInfo';
 import { ShiftRosterLayout } from '../components/ShiftRosterLayout';
 import { fetchMyRoster, resultMessage, type MyRoster, type RosterResult } from '../lib/rosterApi';
 
@@ -41,8 +42,7 @@ function MyRosterWorkspace() {
       {roster === null ? <p className="text-stone-600">Loading your roster.</p> : null}
       {roster !== null && roster.status !== 'ok' ? <Alert type="warning" showIcon message={resultMessage(roster)} /> : null}
       {roster?.status === 'ok' ? (
-        <Card title={`Published roster — ${roster.body.month}`}>
-          {!roster.body.future_visible ? <Alert className="mb-3" type="info" showIcon message="Your company shows published roster entries up to today only." /> : null}
+        <Card title={<span className="inline-flex items-center gap-1">{`Published roster — ${roster.body.month}`}{!roster.body.future_visible ? <CompactInfo label="About roster visibility" title="Roster visibility">Your company shows published roster entries up to today only.</CompactInfo> : null}</span>}>
           <Table
             size="small"
             rowKey="work_date"

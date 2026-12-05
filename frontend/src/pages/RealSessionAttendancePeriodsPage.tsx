@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import {
   attendanceMessages,
   exportPayrollHandoff,
@@ -28,34 +27,14 @@ import {
 import { missingSideLabel } from '../lib/singlePunchView';
 
 export function RealSessionAttendancePeriodsPage() {
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Attendance periods — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Attendance period navigation">
-            <a className="font-semibold text-indigo-700" href="/company">Company</a>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Periods & Closing'}>
+      <div className="space-y-8">
         <p className="text-sm"><Link className="font-semibold text-indigo-700" to="/session/attendance">Back to punches and day results</Link></p>
         <PeriodWorkspace />
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
 
@@ -98,7 +77,7 @@ function PeriodWorkspace() {
     if (periods.status === 'forbidden' && periods.message === 'An active company must be selected.') {
       return (
         <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-          <h1 className="text-xl font-semibold">An active company must be selected.</h1>
+          <h2 className="text-xl font-semibold">An active company must be selected.</h2>
           <p className="mt-3"><a className="font-semibold text-indigo-700" href="/company">Choose a company</a></p>
         </section>
       );
@@ -106,7 +85,7 @@ function PeriodWorkspace() {
     const message = periods.status === 'unauthenticated' ? attendanceMessages.unauthenticated : periods.status === 'forbidden' || periods.status === 'error' ? periods.message : attendanceMessages.error;
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-        <h1 className="text-xl font-semibold">{message}</h1>
+        <h2 className="text-xl font-semibold">{message}</h2>
         {periods.status === 'unauthenticated' ? <p className="mt-3"><a className="font-semibold text-indigo-700" href="/login">Open Laravel login</a></p> : null}
       </section>
     );
@@ -420,6 +399,10 @@ function ReportBody({ report }: { report: AttendanceReport }) {
       <ExceptionList title="Absent or incomplete days" items={report.exceptions.map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.status_code ?? '—'}${item.incomplete ? `, ${missingSideLabel(item.missing)}` : ''}`)} />
       <ExceptionList title="Unclassified single punches (block finalization until resolved)" items={(report.unclassified_punches ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: punch ${item.unclassified_event_id}, status ${item.status_code ?? '—'}, ${item.blocking ? 'blocking — needs an approved missing-punch time' : 'not blocking'}${item.generation_kind === 'correction' ? ' (status corrected; the punch is still unresolved)' : ''}`)} />
       <ExceptionList title="Expected days without a result" items={report.missing_results.map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}`)} />
+      {/* ATT-FIX-01B / 01B2 (H8): employment and shift checks; each blocks finalization and payroll handoff. */}
+      <ExceptionList title="Employees without a recorded employment period (blocks finalization: record the joining date in the employee record)" items={(report.employees_without_employment_record ?? []).map((item) => `${item.employee_code ?? item.employee_id}: eligibility cannot be determined; no day is calculated or counted absent`)} />
+      <ExceptionList title="Employed but without a shift assignment or published roster (blocks finalization: assign a shift, then calculate)" items={(report.unscheduled_employees ?? []).map((item) => `${item.employee_code ?? item.employee_id}: ${item.eligible_days} employed days in this period have no expected attendance`)} />
+      <ExceptionList title="Results outside employment dates (block finalization and payroll handoff; not changed automatically)" items={(report.ineligible_results ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: status ${item.status_code ?? '—'}`)} />
       <ExceptionList title="Punches on non-working days (review only)" items={(report.non_working_attendance_review ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.day_kind.replace('_', ' ')}, ${item.status_code ?? '—'}${item.override_in_request_id ? ', approved missing in-punch' : ''}`)} />
       <ExceptionList title="Corrected non-working days (review only)" items={(report.non_working_correction_review ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${(item.day_kind ?? 'non-working day').replace('_', ' ')}, ${item.status_code ?? '—'}, counted as ${item.treated_as_worked ? 'worked' : 'not worked'}${item.warning ? `. ${item.warning}` : ''}`)} />
       <ExceptionList title="Leave review (warning only)" items={(report.leave_review ?? []).map((item) => `${item.employee_code ?? item.employee_id} ${item.work_date}: ${item.kind === 'punches_on_full_day_leave' ? 'punches on a full-day leave day' : item.kind === 'leave_reference_not_effective' ? 'the result refers to leave that is no longer approved; no leave is counted' : 'approved leave on a non-working day'}`)} />

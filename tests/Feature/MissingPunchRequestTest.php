@@ -69,6 +69,97 @@ class MissingPunchRequestTest extends EmployeeDatabaseTestCase
             ->assertJsonPath('version_added', false);
     }
 
+    public function test_pending_queue_requires_review_grant_and_returns_identification(): void
+    {
+        $setup = $this->singlePunchDay('Harbor Queue Access');
+        $request = $this->submit($setup, 'out', '2026-09-13T21:00:00+06:00')->assertCreated();
+
+        $this->getJson('/api/attendance/missing-punch-requests')
+            ->assertForbidden()
+            ->assertJsonPath('action', AttendancePayrollActionGrant::REVIEW_MISSING_PUNCH);
+
+        $this->signInAs($setup['reviewer'], $setup['company']);
+
+        $this->getJson('/api/attendance/missing-punch-requests')
+            ->assertOk()
+            ->assertJsonPath('company_name', $setup['company']->company_name)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $request->json('id'))
+            ->assertJsonPath('data.0.employee_id', $setup['employee']->id)
+            ->assertJsonPath('data.0.employee_code', 'SYN-MISS-1')
+            ->assertJsonPath('data.0.display_name', 'Synthetic Missing')
+            ->assertJsonPath('data.0.requested_by_name', $setup['requester']->name)
+            ->assertJsonPath('data.0.work_date', '2026-09-13')
+            ->assertJsonPath('data.0.punch_side', 'out')
+            ->assertJsonPath('data.0.request_state', 'submitted')
+            ->assertJsonPath('data.0.can_decide', true);
+    }
+
+    public function test_pending_queue_is_company_scoped_and_disables_self_review(): void
+    {
+        $setup = $this->singlePunchDay('Harbor Queue Self');
+        $request = $this->submit($setup, 'out', '2026-09-13T21:00:00+06:00')->assertCreated();
+
+        AttendancePayrollActionGrant::query()->insert([
+            'user_id' => $setup['requester']->id,
+            'company_id' => $setup['company']->id,
+            'action_key' => AttendancePayrollActionGrant::REVIEW_MISSING_PUNCH,
+            'authorized_at' => now(),
+        ]);
+
+        $other = $this->singlePunchDay('Harbor Queue Other');
+        $otherRequest = $this->submit($other, 'out', '2026-09-13T21:00:00+06:00')->assertCreated();
+
+        $this->signInAs($setup['requester'], $setup['company']);
+
+        $this->getJson('/api/attendance/missing-punch-requests')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $request->json('id'))
+            ->assertJsonPath('data.0.can_decide', false);
+
+        foreach (['approved', 'rejected'] as $decision) {
+            $this->postJson('/api/attendance/missing-punch-requests/'.$request->json('id').'/decision', [
+                'decision' => $decision,
+            ])->assertStatus(422)
+                ->assertJsonPath('errors.request_id.0', 'The requester cannot review their own missing-punch request.');
+        }
+
+        $this->signInAs($other['reviewer'], $other['company']);
+
+        $this->getJson('/api/attendance/missing-punch-requests')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $otherRequest->json('id'))
+            ->assertJsonPath('data.0.can_decide', true);
+
+        $this->assertSame('submitted', AttendanceMissingPunchRequest::query()->find($request->json('id'))?->request_state);
+    }
+
+    public function test_pending_queue_excludes_approved_and_rejected_requests(): void
+    {
+        foreach (['approved', 'rejected'] as $decision) {
+            $setup = $this->singlePunchDay('Harbor Queue Lifecycle '.$decision);
+            $request = $this->submit($setup, 'out', '2026-09-13T21:00:00+06:00')->assertCreated();
+
+            $this->signInAs($setup['reviewer'], $setup['company']);
+
+            $this->getJson('/api/attendance/missing-punch-requests')
+                ->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.id', $request->json('id'));
+
+            $this->postJson('/api/attendance/missing-punch-requests/'.$request->json('id').'/decision', [
+                'decision' => $decision,
+            ])->assertOk()
+                ->assertJsonPath('request_state', $decision === 'approved' ? 'applied' : 'rejected');
+
+            $this->getJson('/api/attendance/missing-punch-requests')
+                ->assertOk()
+                ->assertJsonCount(0, 'data');
+        }
+    }
+
     public function test_rejection_keeps_the_current_version(): void
     {
         $setup = $this->singlePunchDay('Harbor Missing Reject');
@@ -214,7 +305,7 @@ class MissingPunchRequestTest extends EmployeeDatabaseTestCase
             'non_working_attended_status_code' => 'HP',
             'missing_punch_requests' => true,
         ]);
-        $employee = Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-MISS-1', 'display_name' => 'Synthetic Missing']);
+        $employee = $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-MISS-1', 'display_name' => 'Synthetic Missing']));
         $shift = Shift::query()->create(['company_id' => $company->id, 'name' => 'Synthetic early day', 'source_system' => 'synthetic_attendance_test']);
         ShiftVersion::query()->create([
             'company_id' => $company->id,

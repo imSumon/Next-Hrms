@@ -72,7 +72,7 @@ class EmployeeManagementTest extends EmployeeDatabaseTestCase
             ->assertDontSee('North Underscore Decoy')
             ->assertDontSee('North Ordinary Name');
 
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
         $this->get('/employees?'.http_build_query(['q' => 'SYN%100']))
             ->assertOk()
             ->assertSee('North Percent Code')

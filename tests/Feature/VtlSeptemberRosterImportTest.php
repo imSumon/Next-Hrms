@@ -10,6 +10,7 @@ use App\Models\AttendancePolicy;
 use App\Models\Company;
 use App\Models\CompanyMembership;
 use App\Models\Employee;
+use App\Models\EmploymentEpisode;
 use App\Models\PunchEvent;
 use App\Models\PunchRecordingWriter;
 use App\Models\RosterSourceDay;
@@ -144,6 +145,7 @@ class VtlSeptemberRosterImportTest extends EmployeeDatabaseTestCase
 
         $night = Employee::query()->where('company_id', self::VTL_COMPANY_ID)->where('employee_code', 'SYN-VTL-NIGHT')->first();
         $this->assertInstanceOf(Employee::class, $night);
+        $this->employedForTest($night);
         try {
             $processor->calculate(self::VTL_COMPANY_ID, $night->id, '2026-09-04');
             $this->fail('A synthetic roster row without a calendar window must not be calculated.');
@@ -208,7 +210,20 @@ class VtlSeptemberRosterImportTest extends EmployeeDatabaseTestCase
             ->first();
         $this->assertInstanceOf(Employee::class, $employee);
 
-        return $employee;
+        return $this->employedForTest($employee);
+    }
+
+    /**
+     * ATT-FIX-01B2 (H8): the imported legacy VTL employees carry no employment episode, and
+     * attendance refuses an employee whose employment is undetermined. Inside this test's
+     * rolled-back transaction they get a synthetic Open episode, so the legacy roster-window
+     * rules are still exercised exactly as before.
+     */
+    private function employedForTest(Employee $employee): Employee
+    {
+        $recorded = EmploymentEpisode::query()->where('company_id', $employee->company_id)->where('employee_id', $employee->id)->exists();
+
+        return $recorded ? $employee : $this->employedSince($employee);
     }
 
     private function currentVersion(Employee $employee, string $workDate): AttendanceDayResultVersion

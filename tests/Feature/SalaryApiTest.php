@@ -35,6 +35,12 @@ class SalaryApiTest extends EmployeeDatabaseTestCase
 {
     use LeaveFixtures;
 
+    /** ATT-FIX-01B2: these tests record their own employment episodes. */
+    protected function syntheticEmploymentEpisodes(): bool
+    {
+        return false;
+    }
+
     private const ULID = '01KZZZZZZZZZZZZZZZZZZZZZZZ';
 
     public function test_every_salary_endpoint_requires_authentication(): void

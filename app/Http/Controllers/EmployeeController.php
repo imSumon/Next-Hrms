@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Employees\EmployeeDirectoryAccess;
 use App\Employees\EmployeeRegistry;
 use App\Http\Requests\StoreEmployeeRequest;
 use App\Http\Requests\UpdateEmployeeRequest;
@@ -17,10 +18,11 @@ use Illuminate\View\View;
 
 class EmployeeController extends Controller
 {
-    public function __construct(private EmployeeRegistry $registry) {}
+    public function __construct(private EmployeeRegistry $registry, private EmployeeDirectoryAccess $access) {}
 
     public function index(Request $request, CompanyContext $context): View
     {
+        $this->authorizeDirectory($context);
         $company = $this->company($context);
         $search = $request->string('q')->toString();
 
@@ -33,6 +35,7 @@ class EmployeeController extends Controller
 
     public function jsonIndex(Request $request, CompanyContext $context): JsonResponse
     {
+        $this->authorizeDirectory($context);
         $company = $this->company($context);
         $employees = $this->registry->paginate($company->id, $request->string('q')->toString());
         $page = $employees->through(fn (Employee $employee): array => [
@@ -47,6 +50,9 @@ class EmployeeController extends Controller
 
     public function jsonShow(CompanyContext $context, string $employee): JsonResponse
     {
+        // UX-NAV-01B: self-service members read only their own linked record.
+        abort_unless($this->access->allowsProfile((string) request()->user()?->id, (string) $context->companyId, $employee), 403, 'Employee records are not authorized.');
+
         return response()->json($this->profilePayload($context, $this->employee($context, $employee)));
     }
 
@@ -81,6 +87,7 @@ class EmployeeController extends Controller
 
     public function show(CompanyContext $context, string $employee): View
     {
+        $this->authorizeDirectory($context);
         $record = $this->employee($context, $employee);
         $record->load(['episodes' => fn ($query) => $query->orderBy('joining_date')->orderBy('id')]);
 
@@ -109,6 +116,16 @@ class EmployeeController extends Controller
         return redirect()
             ->route('employees.show', $record)
             ->with('status', 'Employee updated.');
+    }
+
+    /**
+     * UX-NAV-01B: the directory and the Blade profile are for employee managers and
+     * members with an operational grant (EmployeeDirectoryAccess); checked before any
+     * record lookup so a self-service member learns nothing about other employees.
+     */
+    private function authorizeDirectory(CompanyContext $context): void
+    {
+        abort_unless($this->access->allowsDirectory((string) request()->user()?->id, (string) $context->companyId), 403, 'The employee directory is not authorized.');
     }
 
     private function company(CompanyContext $context): Company

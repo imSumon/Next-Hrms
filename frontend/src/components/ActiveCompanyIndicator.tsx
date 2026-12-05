@@ -1,27 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BankOutlined } from '@ant-design/icons';
+import { BankOutlined, SwapOutlined } from '@ant-design/icons';
 import { Alert, Button, Tag } from 'antd';
-import { fetchEmployeeDirectory } from '../lib/employeeDirectoryApi';
 
 /**
  * PAY-M1c-T2-F2: the active company as the Laravel session enforces it.
  *
- * The company id comes from GET /api/company/context and the display name from the
- * company-scoped employee directory (both resolved by RequireCompanyContext). The name is
- * accepted only when the context is unchanged after it was read, and the context is
- * checked again whenever the window regains focus. No company is ever assumed.
+ * The company id and display name both come from one GET /api/company/context answer
+ * (resolved by RequireCompanyContext; UX-NAV-01B: no longer from the employee directory,
+ * which self-service members may not read). The context is checked again whenever the
+ * window regains focus. No company is ever assumed.
  */
 export type ActiveCompany =
   | { status: 'loading' }
-  | { status: 'ready'; companyId: string; companyName: string }
+  | { status: 'revalidating' }
+  | { status: 'ready'; companyId: string; companyName: string; canSwitch?: boolean }
   | { status: 'none' }
   | { status: 'unauthenticated' }
   | { status: 'changed' }
   | { status: 'error' };
 
-type ContextRead = { status: 'ok'; companyId: string } | { status: 'none' } | { status: 'unauthenticated' } | { status: 'error' };
+export type ContextRead = { status: 'ok'; companyId: string; companyName: string; canSwitch: boolean } | { status: 'none' } | { status: 'unauthenticated' } | { status: 'error' };
 
-async function readCompanyContext(signal?: AbortSignal): Promise<ContextRead> {
+export async function readCompanyContext(signal?: AbortSignal): Promise<ContextRead> {
   try {
     const response = await fetch('/api/company/context', {
       method: 'GET',
@@ -39,8 +39,10 @@ async function readCompanyContext(signal?: AbortSignal): Promise<ContextRead> {
       return { status: 'error' };
     }
     const value: unknown = await response.json();
-    const companyId = typeof value === 'object' && value !== null ? (value as { company_id?: unknown }).company_id : undefined;
-    return typeof companyId === 'string' && companyId !== '' ? { status: 'ok', companyId } : { status: 'error' };
+    const body = typeof value === 'object' && value !== null ? (value as { company_id?: unknown; company_name?: unknown; can_switch_company?: unknown }) : {};
+    return typeof body.company_id === 'string' && body.company_id !== '' && typeof body.company_name === 'string'
+      ? { status: 'ok', companyId: body.company_id, companyName: body.company_name, canSwitch: body.can_switch_company === true }
+      : { status: 'error' };
   } catch {
     return { status: 'error' };
   }
@@ -59,21 +61,8 @@ export function useActiveCompany(): ActiveCompany {
       setState({ status: first.status });
       return;
     }
-    const directory = await fetchEmployeeDirectory('', 1, signal);
-    if (directory.status === 'aborted' || signal?.aborted) {
-      return;
-    }
-    const second = await readCompanyContext(signal);
-    if (signal?.aborted) {
-      return;
-    }
-    if (directory.status !== 'ok' || second.status !== 'ok' || second.companyId !== first.companyId) {
-      // The company changed (or could not be confirmed) while the name was read: never show it.
-      setState({ status: second.status === 'ok' && second.companyId !== first.companyId ? 'changed' : 'error' });
-      return;
-    }
     loadedId.current = first.companyId;
-    setState({ status: 'ready', companyId: first.companyId, companyName: directory.page.company_name });
+    setState({ status: 'ready', companyId: first.companyId, companyName: first.companyName, canSwitch: first.canSwitch });
   }, []);
 
   useEffect(() => {
@@ -105,14 +94,124 @@ export function useActiveCompany(): ActiveCompany {
   return state;
 }
 
+/**
+ * Route-aware company verification for the persistent session shell.
+ * Legacy pages continue using useActiveCompany unchanged.
+ */
+export function useRouteActiveCompany(routeKey: string): ActiveCompany {
+  const [verified, setVerified] = useState<{
+    routeKey: string;
+    company: ActiveCompany;
+  } | null>(null);
+
+  const confirmedId = useRef<string | null>(null);
+  const terminalState = useRef<ActiveCompany | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let controller: AbortController | null = null;
+    let requestId = 0;
+
+    const verify = async () => {
+      if (!active || terminalState.current) {
+        return;
+      }
+
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      const id = ++requestId;
+
+      setVerified((previous) => {
+        if (
+          previous?.routeKey === routeKey &&
+          (previous.company.status === 'ready' ||
+            previous.company.status === 'revalidating')
+        ) {
+          return {
+            routeKey,
+            company: { status: 'revalidating' },
+          };
+        }
+        return null;
+      });
+
+      const result = await readCompanyContext(request.signal);
+
+      if (!active || request.signal.aborted || id !== requestId) {
+        return;
+      }
+
+      let company: ActiveCompany;
+
+      if (result.status !== 'ok') {
+        company = { status: result.status };
+        terminalState.current = company;
+      } else if (
+        confirmedId.current !== null &&
+        confirmedId.current !== result.companyId
+      ) {
+        company = { status: 'changed' };
+        terminalState.current = company;
+      } else {
+        confirmedId.current = result.companyId;
+        company = {
+          status: 'ready',
+          companyId: result.companyId,
+          companyName: result.companyName,
+          canSwitch: result.canSwitch,
+        };
+      }
+
+      setVerified({ routeKey, company });
+    };
+
+    const recheck = () => {
+      if (document.visibilityState === 'visible') {
+        void verify();
+      }
+    };
+
+    void verify();
+
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+
+    return () => {
+      active = false;
+      controller?.abort();
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [routeKey]);
+
+  if (terminalState.current) {
+    return terminalState.current;
+  }
+
+  return verified?.routeKey === routeKey
+    ? verified.company
+    : { status: 'loading' };
+}
+
 export function ActiveCompanyTag({ company }: { company: ActiveCompany }) {
   switch (company.status) {
     case 'ready':
       return (
-        <Tag icon={<BankOutlined />} color="blue" className="m-0 px-2 py-1 text-sm" data-testid="active-company">
-          Active company: <strong>{company.companyName}</strong>
-        </Tag>
+        <span className="inline-flex items-center gap-2">
+          <Tag icon={<BankOutlined />} color="blue" className="m-0 px-2 py-1 text-sm" data-testid="active-company">
+            Active company: <strong>{company.companyName}</strong>
+          </Tag>
+          {company.canSwitch ? (
+            // M2: the server-rendered company selection page lists only authorized companies.
+            <Button size="small" icon={<SwapOutlined />} href="/company" data-testid="switch-company">
+              Switch company
+            </Button>
+          ) : null}
+        </span>
       );
+    case 'revalidating':
+      return <Tag icon={<BankOutlined />} className="m-0" data-testid="active-company">Verifying company...</Tag>;
     case 'loading':
       return <Tag icon={<BankOutlined />} className="m-0" data-testid="active-company">Active company: loading</Tag>;
     case 'none':
@@ -148,7 +247,7 @@ export function ActiveCompanyGuard({ company }: { company: ActiveCompany }) {
         type="info"
         showIcon
         message="Select a company to continue."
-        description="This account belongs to more than one company and none is selected for this session."
+        description="No company is selected for this session. Choose one of your authorized companies."
         action={<Button href="/company">Choose company</Button>}
       />
     );

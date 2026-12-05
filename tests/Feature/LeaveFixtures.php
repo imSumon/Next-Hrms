@@ -95,7 +95,19 @@ trait LeaveFixtures
 
     protected function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+        $employee = Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+
+        return $this->syntheticEmploymentEpisodes() ? $this->employedSince($employee) : $employee;
+    }
+
+    /**
+     * ATT-FIX-01B2: fixture employees get a synthetic Open employment episode, because
+     * attendance refuses an employee with no employment record. A test class that records
+     * its own episodes (salary tests) returns false.
+     */
+    protected function syntheticEmploymentEpisodes(): bool
+    {
+        return true;
     }
 
     /**

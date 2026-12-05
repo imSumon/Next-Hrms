@@ -164,10 +164,18 @@ class UatProvisioningTest extends EmployeeDatabaseTestCase
     {
         $this->apply();
         $company = Company::query()->where('company_code', 'UAT-ATL')->sole();
-        $this->assertRefusedWith(Artisan::call('hrms:uat-attendance-policy-fields', ['--company' => 'UAT-ATL']), 'UAT company UAT-ATL has no attendance policy yet. Create it in Attendance Setup first.');
         $this->assertRefusedWith(Artisan::call('hrms:uat-attendance-policy-fields', ['--company' => 'PRO-EDGE']), 'Attendance policy fields can only be set on UAT-ATL or UAT-ISO from the manifest.');
-        $policy = AttendancePolicy::query()->create(['company_id' => $company->id, 'timezone' => 'Asia/Dhaka', 'shift_winner' => 'default', 'punch_selection' => 'first_and_last', 'present_status_code' => 'P', 'incomplete_status_code' => 'A', 'correction_fields' => '']);
+        $policy = AttendancePolicy::query()->where('company_id', $company->id)->first();
+        if ($policy === null) {
+            $this->assertRefusedWith(Artisan::call('hrms:uat-attendance-policy-fields', ['--company' => 'UAT-ATL']), 'UAT company UAT-ATL has no attendance policy yet. Create it in Attendance Setup first.');
+            $policy = AttendancePolicy::query()->create(['company_id' => $company->id, 'timezone' => 'Asia/Dhaka', 'shift_winner' => 'default', 'punch_selection' => 'first_and_last', 'present_status_code' => 'P', 'incomplete_status_code' => 'A', 'correction_fields' => '']);
+        } else {
+            // The persistent UAT-ATL fixture already has a policy: restore the pre-provisioning
+            // fields inside this test's rollback transaction so the same flow is exercised.
+            $policy->forceFill(['non_working_status_code' => null, 'non_working_attended_status_code' => null, 'correction_fields' => '', 'missing_punch_requests' => false])->save();
+        }
         $fingerprint = app(UatProvisioner::class)->fingerprint();
+        $auditsBefore = AuditEvent::query()->where('action_kind', UatProvisioner::ACTION_POLICY_FIELDS)->pluck('id');
 
         $this->assertSame(0, Artisan::call('hrms:uat-attendance-policy-fields', ['--company' => 'UAT-ATL']));
         $this->assertStringContainsString('Preview only. Nothing was written.', Artisan::output());
@@ -176,13 +184,13 @@ class UatProvisioningTest extends EmployeeDatabaseTestCase
         $this->assertSame(0, Artisan::call('hrms:uat-attendance-policy-fields', ['--company' => 'UAT-ATL', '--apply' => true, '--operator' => 'Synthetic Operator', '--reason' => 'Synthetic policy fields']));
         $fresh = $policy->fresh();
         $this->assertSame(['O', 'OW', 'status_code', true], [$fresh->non_working_status_code, $fresh->non_working_attended_status_code, $fresh->correction_fields, (bool) $fresh->missing_punch_requests]);
-        $audit = AuditEvent::query()->where('action_kind', UatProvisioner::ACTION_POLICY_FIELDS)->sole();
+        $audit = AuditEvent::query()->where('action_kind', UatProvisioner::ACTION_POLICY_FIELDS)->whereNotIn('id', $auditsBefore)->sole();
         $this->assertSame([$company->id, (string) $policy->id, 'UAT provisioning by Synthetic Operator: Synthetic policy fields', null], [$audit->company_id, $audit->subject_id, $audit->reason, $audit->previous_value['non_working_status_code']]);
         $this->assertSame($fingerprint, app(UatProvisioner::class)->fingerprint());
 
         $this->assertSame(0, Artisan::call('hrms:uat-attendance-policy-fields', ['--company' => 'UAT-ATL', '--apply' => true, '--operator' => 'Synthetic Operator', '--reason' => 'Repeat']));
         $this->assertStringContainsString('already matches the manifest. Nothing was written.', Artisan::output());
-        $this->assertSame(1, AuditEvent::query()->where('action_kind', UatProvisioner::ACTION_POLICY_FIELDS)->count());
+        $this->assertSame(1, AuditEvent::query()->where('action_kind', UatProvisioner::ACTION_POLICY_FIELDS)->whereNotIn('id', $auditsBefore)->count());
     }
 
     /**

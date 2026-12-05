@@ -94,9 +94,10 @@ class PunchRecordingRegistry
             $covering = $this->coveringIdentities($companyId, $identityValue, $eventAt);
             if ($covering->count() !== 1
                 || $this->heldByAnotherCompany($companyId, $identityValue, $eventAt)
-                || $this->sourceEvents($this->deviceSourceName(), $sourceEventId)->isNotEmpty()
-                || $this->sameTimeEventExists($companyId, $identityValue, $eventAt)) {
-                throw new \LogicException('A device event needs exactly one covering card mapping in one company, an unrecorded source event id, and no same-time punch for the card.');
+                || $this->sourceEvents($this->deviceSourceName(), $sourceEventId)->isNotEmpty()) {
+                // PUNCH-CONF-002 (revised, PO 2026-12-05): a distinct source event at the same
+                // instant as an existing punch is preserved; only a repeated source event id is not.
+                throw new \LogicException('A device event needs exactly one covering card mapping in one company and an unrecorded source event id.');
             }
 
             return $this->appendEvent($companyId, $covering->first(), $this->deviceSourceName(), $eventAt, $sourceEventId, $actorId);

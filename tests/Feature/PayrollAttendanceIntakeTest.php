@@ -516,7 +516,7 @@ class PayrollAttendanceIntakeTest extends EmployeeDatabaseTestCase
     {
         $correction = $this->postJson('/api/attendance/corrections', ['employee_id' => $f['employee']->id, 'work_date' => $date, 'status_code' => $status, 'reason' => 'Synthetic correction'])->assertCreated()->json('id');
         $checker = $this->member($f['company']);
-        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $f['company']->id, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($f['company'], $checker);
         $this->actAs($checker, $f['company']);
         $this->postJson('/api/attendance/corrections/'.$correction.'/decision', ['decision' => 'approved'])->assertOk();
         $this->actAs($operator, $f['company']);
@@ -664,7 +664,7 @@ class PayrollAttendanceIntakeTest extends EmployeeDatabaseTestCase
         ]);
         $employees = [];
         foreach (['SYN-PAY-PRESENT', 'SYN-PAY-ABSENT'] as $code) {
-            $employees[$code] = Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]);
+            $employees[$code] = $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]));
             ShiftAssignmentCandidate::query()->create([
                 'company_id' => $company->id,
                 'employee_id' => $employees[$code]->id,

@@ -39,8 +39,8 @@ class PreviewPunchWindowRequest extends FormRequest
             'proposed_company_default.applicable_from_date' => ['required_with:proposed_company_default', 'date_format:Y-m-d'],
             'proposed_company_default.applicable_until_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:proposed_company_default.applicable_from_date'],
             'proposed_shift_specific_punch_time' => ['nullable', 'filled', 'array:minutes_before_start,minutes_after_end,applicable_from_date,applicable_until_date'],
-            'proposed_shift_specific_punch_time.minutes_before_start' => ['exclude_without:proposed_shift_specific_punch_time', 'nullable', 'integer', 'min:0', 'max:720', 'required_without:proposed_shift_specific_punch_time.minutes_after_end'],
-            'proposed_shift_specific_punch_time.minutes_after_end' => ['nullable', 'integer', 'min:0', 'max:720'],
+            'proposed_shift_specific_punch_time.minutes_before_start' => ['exclude_without:proposed_shift_specific_punch_time', 'nullable', 'integer', 'min:0', 'max:1439', 'required_without:proposed_shift_specific_punch_time.minutes_after_end'],
+            'proposed_shift_specific_punch_time.minutes_after_end' => ['nullable', 'integer', 'min:0', 'max:1439'],
             'proposed_shift_specific_punch_time.applicable_from_date' => ['required_with:proposed_shift_specific_punch_time', 'date_format:Y-m-d'],
             'proposed_shift_specific_punch_time.applicable_until_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:proposed_shift_specific_punch_time.applicable_from_date'],
         ];

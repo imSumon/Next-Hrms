@@ -21,7 +21,7 @@ class EmployeeProfileJsonTest extends EmployeeDatabaseTestCase
         $employee = $this->makeEmployee($north, 'SYN-100', 'North Ada Sample');
         $older = $this->makeEpisode($north, $employee, '2020-01-15', '2022-06-30', 'separated');
         $current = $this->makeEpisode($north, $employee, '2023-02-01', null, 'Open');
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
 
         $response = $this->getJson('/api/employees/'.$employee->id.'?company_id='.$north->id)
             ->assertOk()
@@ -54,7 +54,7 @@ class EmployeeProfileJsonTest extends EmployeeDatabaseTestCase
     {
         $north = $this->company('Synthetic North Workshop');
         $employee = $this->makeEmployee($north, 'SYN-300', 'North Empty Episodes');
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
 
         $this->getJson('/api/employees/'.$employee->id)
             ->assertOk()
@@ -81,7 +81,7 @@ class EmployeeProfileJsonTest extends EmployeeDatabaseTestCase
         $south = $this->company('Synthetic South Workshop');
         $southEmployee = $this->makeEmployee($south, 'SYN-100', 'South Ada Sample');
         $this->makeEpisode($south, $southEmployee, '2024-04-04', null, 'Open');
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
 
         $this->getJson('/api/employees/'.$southEmployee->id.'?company_id='.$south->id)
             ->assertNotFound()
@@ -92,7 +92,7 @@ class EmployeeProfileJsonTest extends EmployeeDatabaseTestCase
     public function test_a_missing_employee_is_not_found(): void
     {
         $north = $this->company('Synthetic North Workshop');
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
 
         $this->getJson('/api/employees/'.strtoupper((string) Str::ulid()))
             ->assertNotFound();
@@ -383,7 +383,7 @@ class EmployeeProfileJsonTest extends EmployeeDatabaseTestCase
             'new_value' => ['episode_status' => 'separated', 'last_working_date' => '2024-01-01'],
         ]);
 
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
         $events = AuditEvent::query()
             ->where('subject_id', $employee->id)
             ->where('action_kind', AuditEvent::ACTION_DISPLAY_NAME_UPDATED)
@@ -441,7 +441,7 @@ class EmployeeProfileJsonTest extends EmployeeDatabaseTestCase
             ->assertJsonMissing(['new_display_name' => 'South Secret Current'])
             ->assertJsonMissing(['previous_display_name' => 'South Secret Previous']);
 
-        $this->signInFor($south, false);
+        $this->signInAsDirectoryViewer($south);
 
         $this->getJson('/api/employees/'.$employee->id.'?company_id='.$north->id)
             ->assertNotFound()

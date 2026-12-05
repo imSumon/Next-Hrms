@@ -538,6 +538,7 @@ class SinglePunchClassificationTest extends EmployeeDatabaseTestCase
         $reviewer = User::query()->create(['name' => 'Synthetic Reviewer', 'email' => 'sp-reviewer-'.strtolower((string) Str::ulid()).'@example.test', 'password' => 'synthetic-passphrase-1']);
         CompanyMembership::query()->create(['user_id' => $reviewer->id, 'company_id' => $company->id, 'status' => 'active', 'can_manage_employees' => false]);
         AttendancePayrollActionGrant::query()->insert(['user_id' => $reviewer->id, 'company_id' => $company->id, 'action_key' => AttendancePayrollActionGrant::REVIEW_MISSING_PUNCH, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($company, $reviewer);
         PunchRecordingWriter::query()->insert(['user_id' => $reviewer->id, 'company_id' => $company->id, 'authorized_at' => now()]);
 
         return $reviewer;

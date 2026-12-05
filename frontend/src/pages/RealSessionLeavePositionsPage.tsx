@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import { directoryMessages, fetchEmployeeDirectory, type DirectoryEmployee } from '../lib/employeeDirectoryApi';
 import { fetchEmployeeProfile } from '../lib/employeeProfileApi';
 import {
@@ -26,32 +25,13 @@ import {
 
 export function RealSessionLeavePositionsPage() {
   const { recordId } = useParams();
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Leave positions — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Leave positions navigation">
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Leave Opening Balances'}>
+      <>
         {recordId ? <PositionRecordView recordId={recordId} /> : <PositionListView />}
-      </main>
-    </div>
+      </>
+    </AppShell>
   );
 }
 
@@ -84,7 +64,7 @@ function PositionListView() {
   return (
     <>
       <p className="text-sm text-stone-500">Laravel session / Leave positions</p>
-      <h1 className="mt-1 text-2xl font-semibold text-stone-900">Leave positions</h1>
+      <h2 className="mt-1 text-2xl font-semibold text-stone-900">Leave positions</h2>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
         Leave-position records and their movements. A proposed or excepted amount is recorded evidence only. It becomes a usable balance only after a separate leave balance confirmer confirms it in the Leave workspace.
       </p>
@@ -351,7 +331,7 @@ function PositionRecordView({ recordId }: { recordId: string }) {
         <Link className="text-indigo-700" to="/session/leave-positions">Leave positions</Link>
         <span> / {employeeName}</span>
       </p>
-      <h1 className="mt-1 text-2xl font-semibold">Leave position</h1>
+      <h2 className="mt-1 text-2xl font-semibold">Leave position</h2>
       {companyName !== '' ? <div className="mt-4"><CompanyBanner name={companyName} /></div> : null}
       <p className="mt-1 text-stone-500">{employeeName} · {typeName} · {record.status}</p>
       <p className="mt-2 max-w-3xl text-sm text-stone-600">This record is not usable as an approved leave balance. Confirmation is not recorded.</p>

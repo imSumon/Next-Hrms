@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import {
   createLeaveType,
   fetchLeaveType,
@@ -18,32 +17,13 @@ import {
 
 export function RealSessionLeaveTypesPage() {
   const { recordId } = useParams();
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Leave types — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Leave types navigation">
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Leave Types'}>
+      <>
         {recordId ? <TypeRecordView recordId={recordId} /> : <TypeListView />}
-      </main>
-    </div>
+      </>
+    </AppShell>
   );
 }
 
@@ -68,7 +48,7 @@ function TypeListView() {
   return (
     <>
       <p className="text-sm text-stone-500">Laravel session / Leave types</p>
-      <h1 className="mt-1 text-2xl font-semibold text-stone-900">Leave types</h1>
+      <h2 className="mt-1 text-2xl font-semibold text-stone-900">Leave types</h2>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
         Company-scoped leave-type names and status only. These records belong to the Laravel session company. They do not create an approved or usable leave balance.
       </p>
@@ -227,7 +207,7 @@ function TypeRecordView({ recordId }: { recordId: string }) {
         <Link className="text-indigo-700" to="/session/leave-types">Leave types</Link>
         <span> / {record.name}</span>
       </p>
-      <h1 className="mt-1 text-2xl font-semibold">{record.name}</h1>
+      <h2 className="mt-1 text-2xl font-semibold">{record.name}</h2>
       <p className="mt-1 text-stone-500">{record.company_name} · {record.status}</p>
       <EditTypeForm record={record} onUpdated={setRecord} />
       <ChangeHistory changes={record.changes} />

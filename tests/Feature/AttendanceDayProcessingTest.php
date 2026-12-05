@@ -213,7 +213,7 @@ class AttendanceDayProcessingTest extends EmployeeDatabaseTestCase
             'Synthetic status correction',
         );
         $checker = $this->signInFor($company, false);
-        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $company->id, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($company, $checker);
 
         $applied = app(AttendanceCorrectionRegistry::class)->decide($company->id, $correction->id, 'approved');
 
@@ -254,7 +254,7 @@ class AttendanceDayProcessingTest extends EmployeeDatabaseTestCase
             'Synthetic rejection',
         );
         $checker = $this->signInFor($company, false);
-        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $company->id, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($company, $checker);
 
         $rejected = app(AttendanceCorrectionRegistry::class)->decide($company->id, $correction->id, 'rejected');
 
@@ -364,10 +364,10 @@ class AttendanceDayProcessingTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code, string $name): Employee
     {
-        return Employee::query()->create([
+        return $this->employedSince(Employee::query()->create([
             'company_id' => $company->id,
             'employee_code' => $code,
             'display_name' => $name,
-        ]);
+        ]));
     }
 }

@@ -2,12 +2,14 @@
 
 namespace App\Attendance;
 
+use App\Employees\EmploymentEligibility;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendanceDayResult;
 use App\Models\AttendanceDayResultVersion;
 use App\Models\AttendanceMissingPunchRequest;
 use App\Models\AttendancePolicy;
 use App\Models\Employee;
+use App\Models\EmployeeWeeklyOffAssignment;
 use App\Models\LeaveRequest;
 use App\Models\LeaveRequestDay;
 use App\Models\PunchEvent;
@@ -185,7 +187,8 @@ class AttendancePeriodReport
         $policy = app(AttendanceDayProcessor::class)->policy($companyId);
         $results = $this->results($companyId, $from, $to);
         $employees = Employee::query()->where('company_id', $companyId)->get()->keyBy('id');
-        $expected = $this->expectedDays($companyId, $policy, $from, $to);
+        $scheduled = $this->scheduledDays($companyId, $policy, $from, $to);
+        $expected = $this->eligibleOnly($companyId, $scheduled);
         $resultKeys = [];
         $rows = [];
         $exceptions = [];
@@ -348,6 +351,7 @@ class AttendancePeriodReport
             'unclassified_punches' => $unclassified,
             // ATT-CALC-UAT-09: punch attributions waiting for an independent decision.
             'pending_punch_attributions' => app(PunchAttributionRegistry::class)->pending($companyId, $from, $to),
+        ] + $this->employmentChecks($companyId, $from, $to, $expected, $results, $employees, $scheduled) + [
             'raw_event_count' => $events->count(),
             'selected_event_count' => count($selected),
         ];
@@ -412,6 +416,32 @@ class AttendancePeriodReport
      */
     public function expectedDays(string $companyId, AttendancePolicy $policy, string $from, string $to): array
     {
+        return $this->eligibleOnly($companyId, $this->scheduledDays($companyId, $policy, $from, $to));
+    }
+
+    /**
+     * ATT-FIX-01B2 (H8): only dates inside a recorded employment episode are expected. An
+     * employee with no recorded episode is undetermined: none of their days is expected (so
+     * none is ever classified absent) and build() reports them as a closing blocker.
+     *
+     * @param  array<string, array{employee_id: string, work_date: string}>  $days
+     * @return array<string, array{employee_id: string, work_date: string}>
+     */
+    public function eligibleOnly(string $companyId, array $days): array
+    {
+        $ranges = app(EmploymentEligibility::class)->ranges($companyId, array_values(array_unique(array_column($days, 'employee_id'))));
+
+        return array_filter($days, fn (array $day): bool => isset($ranges[$day['employee_id']]) && EmploymentEligibility::covers($ranges[$day['employee_id']], $day['work_date']));
+    }
+
+    /**
+     * The days the schedule (assignments, published roster, calendar) expects, before the
+     * employment check.
+     *
+     * @return array<string, array{employee_id: string, work_date: string}>
+     */
+    private function scheduledDays(string $companyId, AttendancePolicy $policy, string $from, string $to): array
+    {
         $expected = [];
         $first = Carbon::parse($from)->startOfDay();
         $last = Carbon::parse($to)->startOfDay();
@@ -460,6 +490,71 @@ class AttendancePeriodReport
     }
 
     /**
+     * ATT-FIX-01B (H8): employment checks for a period, never changing any result.
+     * - ineligible_results: stored results on dates outside the employee's employment (blocks closing and handoff);
+     * - unscheduled_employees: employed in the period but with no expected day and no result at all,
+     *   i.e. no shift assignment or published roster (blocks closing so they are not silently left out);
+     * - employees_without_employment_record: expected days or results for an employee with no
+     *   recorded employment episode, so eligibility cannot be determined (ATT-FIX-01B2: blocks closing;
+     *   their days are neither expected nor counted absent).
+     *
+     * @param  array<string, array{employee_id: string, work_date: string}>  $expected
+     * @return array{ineligible_results: list<array<string, mixed>>, unscheduled_employees: list<array<string, mixed>>, employees_without_employment_record: list<array<string, mixed>>}
+     */
+    public function employmentChecks(string $companyId, string $from, string $to, array $expected, $results, $employees, array $scheduled = []): array
+    {
+        $ranges = app(EmploymentEligibility::class)->ranges($companyId);
+        $ineligible = [];
+        $unrecorded = [];
+        $withResults = [];
+        foreach ($results as $result) {
+            $withResults[$result->employee_id] = true;
+            $workDate = $result->work_date->toDateString();
+            if (! isset($ranges[$result->employee_id])) {
+                $unrecorded[$result->employee_id] = true;
+            } elseif (! EmploymentEligibility::covers($ranges[$result->employee_id], $workDate)) {
+                $ineligible[] = [
+                    'employee_id' => $result->employee_id,
+                    'employee_code' => $employees->get($result->employee_id)?->employee_code,
+                    'work_date' => $workDate,
+                    'status_code' => $result->currentVersion?->status_code,
+                ];
+            }
+        }
+        $expectedEmployees = [];
+        foreach ($expected as $day) {
+            $expectedEmployees[$day['employee_id']] = true;
+        }
+        foreach ($scheduled as $day) {
+            if (! isset($ranges[$day['employee_id']])) {
+                $unrecorded[$day['employee_id']] = true;
+            }
+        }
+        $first = Carbon::parse($from)->startOfDay();
+        $last = Carbon::parse($to)->startOfDay();
+        $unscheduled = [];
+        foreach ($ranges as $employeeId => $employeeRanges) {
+            // An employee with results in the period is not silently left out: a removed
+            // schedule shows there as a freshness (unevaluable) blocker instead.
+            if (isset($expectedEmployees[$employeeId]) || isset($withResults[$employeeId])) {
+                continue;
+            }
+            $eligibleDays = EmploymentEligibility::coveredDays($employeeRanges, $first, $last);
+            if ($eligibleDays > 0) {
+                $unscheduled[] = ['employee_id' => $employeeId, 'employee_code' => $employees->get($employeeId)?->employee_code, 'eligible_days' => $eligibleDays];
+            }
+        }
+        usort($unscheduled, fn (array $a, array $b): int => [(string) $a['employee_code'], $a['employee_id']] <=> [(string) $b['employee_code'], $b['employee_id']]);
+        $withoutRecord = [];
+        foreach (array_keys($unrecorded) as $employeeId) {
+            $withoutRecord[] = ['employee_id' => $employeeId, 'employee_code' => $employees->get($employeeId)?->employee_code];
+        }
+        usort($withoutRecord, fn (array $a, array $b): int => [(string) $a['employee_code'], $a['employee_id']] <=> [(string) $b['employee_code'], $b['employee_id']]);
+
+        return ['ineligible_results' => $ineligible, 'unscheduled_employees' => $unscheduled, 'employees_without_employment_record' => $withoutRecord];
+    }
+
+    /**
      * Strict roster mode still calculates company holidays and weekly offs for
      * employees with an assigned shift to reference. Each candidate day goes
      * through the processor's schedule resolution, so drafts, working-day
@@ -470,9 +565,18 @@ class AttendancePeriodReport
     private function calendarNonWorkingDays(string $companyId, AttendancePolicy $policy, Carbon $first, Carbon $last): array
     {
         $calendar = app(CompanyCalendarRegistry::class);
+        // GAP-P1-WO-01: an employee weekly-off assignment can make any weekday off,
+        // so with one in range every date is a candidate; each is still resolved
+        // per employee below.
+        $employeeWeeklyOffs = EmployeeWeeklyOffAssignment::query()
+            ->where('company_id', $companyId)
+            ->where('weekdays', '>', 0)
+            ->whereDate('effective_from', '<=', $last->toDateString())
+            ->where(fn ($query) => $query->whereNull('effective_to')->orWhereDate('effective_to', '>=', $first->toDateString()))
+            ->exists();
         $dates = [];
         for ($day = $first->copy(); $day->lessThanOrEqualTo($last); $day->addDay()) {
-            if ($calendar->classify($companyId, $day)['day_kind'] !== 'working') {
+            if ($employeeWeeklyOffs || $calendar->classify($companyId, $day)['day_kind'] !== 'working') {
                 $dates[] = $day->copy();
             }
         }

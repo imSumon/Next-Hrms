@@ -117,12 +117,68 @@ class AttendanceDayResultController extends Controller
         return response()->json($this->correctionRow($correction), 201);
     }
 
+    /**
+     * ATT-FIX-01C (H9): submitted corrections of the active company for an independent decider,
+     * with the values needed to judge them. can_decide is false for the member's own requests.
+     */
+    public function jsonPendingCorrections(CompanyContext $context): JsonResponse
+    {
+        $company = $this->company($context);
+        $actorId = (string) request()->user()?->id;
+
+        return response()->json([
+            'company_name' => $company->company_name,
+            'data' => $this->corrections->pending($company->id)->map(fn (array $row): array => $row + [
+                'can_decide' => $row['requested_by_user_id'] !== $actorId,
+            ])->values()->all(),
+        ]);
+    }
+
     public function jsonDecideCorrection(DecideAttendanceCorrectionRequest $request, CompanyContext $context, string $correction): JsonResponse
     {
         $company = $this->company($context);
         $decided = $this->corrections->decide($company->id, $correction, $request->validated('decision'));
 
         return response()->json($this->correctionRow($decided));
+    }
+
+    /**
+     * ATT-FIX-04: pending missing-punch requests for independent review.
+     */
+    public function jsonPendingMissingPunches(CompanyContext $context): JsonResponse
+    {
+        $company = $this->company($context);
+        $actorId = (string) request()->user()?->id;
+
+        $requests = AttendanceMissingPunchRequest::query()
+            ->where('company_id', $company->id)
+            ->where('request_state', 'submitted')
+            ->orderBy('requested_at')
+            ->orderBy('id')
+            ->get();
+
+        $employees = \App\Models\Employee::query()
+            ->where('company_id', $company->id)
+            ->whereIn('id', $requests->pluck('employee_id'))
+            ->get()
+            ->keyBy('id');
+
+        $requesters = \App\Models\User::query()
+            ->whereIn('id', $requests->pluck('requested_by_user_id'))
+            ->pluck('name', 'id');
+
+        return response()->json([
+            'company_name' => $company->company_name,
+            'data' => $requests->map(
+                fn (AttendanceMissingPunchRequest $row): array =>
+                    $this->missingPunchRow($row) + [
+                        'employee_code' => $employees->get($row->employee_id)?->employee_code,
+                        'display_name' => $employees->get($row->employee_id)?->display_name,
+                        'requested_by_name' => $requesters->get($row->requested_by_user_id),
+                        'can_decide' => $row->requested_by_user_id !== $actorId,
+                    ]
+            )->values()->all(),
+        ]);
     }
 
     public function jsonStoreMissingPunch(StoreMissingPunchRequest $request, CompanyContext $context, AttendanceMissingPunchRegistry $missingPunches): JsonResponse
@@ -216,6 +272,8 @@ class AttendanceDayResultController extends Controller
                 'override_out_request_id' => $version->override_out_request_id,
                 'calculated_at' => $this->atom($version->calculated_at),
                 'day_kind' => $version->day_kind,
+                'overridden_calendar_day_kind' => $version->overridden_calendar_day_kind,
+                'ignored_duplicate_event_ids' => $version->ignored_duplicate_event_ids,
                 'leave_request_id' => $version->leave_request_id,
                 'leave_portion' => $version->leave_portion,
                 'second_half_leave_request_id' => $version->getAttribute('second_half_leave_request_id'),

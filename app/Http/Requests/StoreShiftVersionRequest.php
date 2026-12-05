@@ -34,8 +34,8 @@ class StoreShiftVersionRequest extends FormRequest
             'crosses_midnight' => ['required', 'boolean'],
             'effective_from' => ['required', 'date_format:Y-m-d'],
             'effective_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:effective_from'],
-            'punch_before_start_minutes' => ['nullable', 'integer', 'min:0', 'max:720'],
-            'punch_after_end_minutes' => ['nullable', 'integer', 'min:0', 'max:720'],
+            'punch_before_start_minutes' => ['nullable', 'integer', 'min:0', 'max:1439'],
+            'punch_after_end_minutes' => ['nullable', 'integer', 'min:0', 'max:1439'],
             'half_split_minutes' => ['nullable', 'integer', 'min:1', 'max:1439'],
         ];
     }

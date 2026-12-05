@@ -1,3 +1,5 @@
+import { CompactInfo } from '../components/CompactInfo';
+import { EmployeeWeeklyOffSection } from '../components/EmployeeWeeklyOffSection';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Tabs } from 'antd';
@@ -28,7 +30,6 @@ import {
 } from '../lib/punchWindowApi';
 import {
   clock,
-  correctionFieldsLabel,
   describeRange,
   draftFrom,
   draftInput,
@@ -133,7 +134,6 @@ function SetupWorkspace() {
             children: (
               <div className="space-y-6">
                 <PolicyForm policy={setup.body.policy} onSave={async (input) => applied(await saveAttendancePolicy(input), 'The attendance policy was saved.')} />
-                {setup.body.policy !== null ? <PolicyReadOnlyFields policy={setup.body.policy} /> : null}
               </div>
             ),
           },
@@ -162,6 +162,12 @@ function SetupWorkspace() {
             key: 'default-shifts',
             label: 'Default Shifts',
             children: <AssignmentSection setup={setup.body} onAssign={async (employeeId, shiftId) => applied(await assignDefaultShift(employeeId, shiftId), 'The default shift was assigned.')} onNotice={setNotice} />,
+          },
+          {
+            // UI-GAP-WO-01: employee weekly off under the setup grant its API requires.
+            key: 'weekly-off',
+            label: 'Weekly Off',
+            children: <EmployeeWeeklyOffSection />,
           },
           {
             key: 'leave-codes',
@@ -261,16 +267,33 @@ function PolicyForm({ policy, onSave }: { policy: AttendanceSetupPolicy | null; 
   const [incomplete, setIncomplete] = useState(policy?.incomplete_status_code ?? '');
   const [holiday, setHoliday] = useState(policy?.holiday_status_code ?? '');
   const [holidayAttended, setHolidayAttended] = useState(policy?.holiday_attended_status_code ?? '');
+  // ATT-FIX-01A (B1): weekly-off codes, sent only when changed so an untouched form keeps the stored codes.
+  const storedWeeklyOff = policy?.non_working_status_code ?? '';
+  const storedWeeklyOffWorked = policy?.non_working_attended_status_code ?? '';
+  const [weeklyOff, setWeeklyOff] = useState(storedWeeklyOff);
+  const [weeklyOffWorked, setWeeklyOffWorked] = useState(storedWeeklyOffWorked);
+  // A company on imported legacy roster windows keeps the codes its window configuration set.
+  const legacyWindows = policy?.punch_selection === 'margin_first_and_last';
+  // ATT-FIX-02 (B2): correction and missing-punch request settings, sent only when changed.
+  const storedStatusCorrection = policy?.correction_fields === 'status_code';
+  const storedMissingPunch = policy?.missing_punch_requests === true;
+  const [statusCorrection, setStatusCorrection] = useState(storedStatusCorrection);
+  const [missingPunch, setMissingPunch] = useState(storedMissingPunch);
   const storedRule = storedSinglePunchRule(policy?.single_punch_rule);
   const [singlePunchRule, setSinglePunchRule] = useState<SinglePunchRule>(storedRule);
   const ruleChanged = singlePunchRule !== storedRule;
+  // PUNCH-CONF-002: near-duplicate suppression, off (0) by default; sent only when changed.
+  const storedDuplicate = String(policy?.duplicate_punch_seconds ?? 0);
+  const [duplicateSeconds, setDuplicateSeconds] = useState(storedDuplicate);
+  const duplicateChanged = duplicateSeconds.trim() !== storedDuplicate;
+  const duplicateValid = /^\d{1,3}$/.test(duplicateSeconds.trim()) && Number(duplicateSeconds.trim()) <= 600;
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
     // ATT-CALC-LOGIC-06 (D5): the rule is sent only when HR changed it; otherwise the stored value is kept.
-    await onSave({ timezone, grace_seconds: grace, late_measured_from: lateFrom, early_threshold_seconds: early, present_status_code: present, incomplete_status_code: incomplete, holiday_status_code: holiday, holiday_attended_status_code: holidayAttended, ...(ruleChanged ? { single_punch_rule: singlePunchRule } : {}) });
+    await onSave({ timezone, grace_seconds: grace, late_measured_from: lateFrom, early_threshold_seconds: early, present_status_code: present, incomplete_status_code: incomplete, holiday_status_code: holiday, holiday_attended_status_code: holidayAttended, ...(ruleChanged ? { single_punch_rule: singlePunchRule } : {}), ...(policy !== null && duplicateChanged && duplicateValid ? { duplicate_punch_seconds: Number(duplicateSeconds.trim()) } : {}), ...(!legacyWindows && weeklyOff !== storedWeeklyOff ? { non_working_status_code: weeklyOff } : {}), ...(!legacyWindows && weeklyOffWorked !== storedWeeklyOffWorked ? { non_working_attended_status_code: weeklyOffWorked } : {}), ...(statusCorrection !== storedStatusCorrection ? { correction_fields: statusCorrection ? 'status_code' as const : '' as const } : {}), ...(missingPunch !== storedMissingPunch ? { missing_punch_requests: missingPunch } : {}) });
     setPending(false);
   }
 
@@ -316,7 +339,46 @@ function PolicyForm({ policy, onSave }: { policy: AttendanceSetupPolicy | null; 
           <input className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2" value={holidayAttended} onChange={(event) => setHolidayAttended(event.target.value)} />
         </label>
       </div>
-      <p className="mt-2 text-xs text-stone-500">Holiday codes are optional. Without them, company holidays use the non-working day codes.</p>
+      <p className="mt-2 text-xs text-stone-500">Holiday codes are optional. Without them, company holidays use the weekly-off codes.</p>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <label className="text-sm">
+          <span className="font-semibold text-stone-600">Weekly-off status code</span>
+          <input className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 disabled:bg-stone-100" value={weeklyOff} onChange={(event) => setWeeklyOff(event.target.value)} disabled={legacyWindows} maxLength={40} />
+        </label>
+        <label className="text-sm">
+          <span className="font-semibold text-stone-600">Weekly-off worked status code</span>
+          <input className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 disabled:bg-stone-100" value={weeklyOffWorked} onChange={(event) => setWeeklyOffWorked(event.target.value)} disabled={legacyWindows} maxLength={40} />
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-stone-500">
+        {legacyWindows
+          ? 'This company calculates attendance from imported legacy roster windows; its weekly-off codes come from that configuration and are not changed here.'
+          : 'Required before weekly offs can be calculated: without a weekly-off code, those days are refused and the period cannot be finalized. The worked code needs the weekly-off code. Days already calculated keep their status until recalculated.'}
+      </p>
+      <fieldset className="mt-4 rounded-lg border border-stone-200 px-3 py-3" aria-label="Attendance correction and missing-punch settings">
+        <legend className="px-1 text-sm font-semibold text-stone-700">Attendance Correction &amp; Missing-Punch Settings</legend>
+        <p className="text-xs text-stone-500">These settings only allow the requests. Submitting still needs the punch-recording writer grant; deciding needs an independent reviewer (correction decision or missing-punch review grant), and nobody decides their own request.</p>
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          <label className="flex items-start gap-2 text-sm">
+            <input className="mt-1" type="checkbox" checked={statusCorrection} onChange={(event) => setStatusCorrection(event.target.checked)} />
+            <span>
+              <span className="font-semibold">Status corrections</span> — {statusCorrection ? 'enabled' : 'disabled'}
+              <span className="block text-xs text-stone-500">HR may request a corrected attendance status code for a calculated day. Approval adds a new version; punches are never edited.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input className="mt-1" type="checkbox" checked={missingPunch} onChange={(event) => setMissingPunch(event.target.checked)} />
+            <span>
+              <span className="font-semibold">Missing-punch requests</span> — {missingPunch ? 'enabled' : 'disabled'}
+              <span className="block text-xs text-stone-500">HR may request an in or out time for a day with a missing punch, with a reason.</span>
+            </span>
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-stone-500">Disabling stops new requests only. Requests already submitted stay pending and can still be decided; nothing is recalculated.</p>
+        {statusCorrection !== storedStatusCorrection || missingPunch !== storedMissingPunch ? (
+          <p className="mt-2 text-xs font-semibold text-amber-800" role="status">Unsaved change: save the policy to apply it.</p>
+        ) : null}
+      </fieldset>
       <fieldset className="mt-4 rounded-lg border border-stone-200 px-3 py-3" aria-label="Single-punch classification">
         <legend className="px-1 text-sm font-semibold text-stone-700">Single-punch classification</legend>
         <p className="text-xs text-stone-500">How a working day with exactly one electronic punch is read. Devices record no direction, so the side is always inferred.</p>
@@ -340,7 +402,20 @@ function PolicyForm({ policy, onSave }: { policy: AttendanceSetupPolicy | null; 
           </p>
         ) : null}
       </fieldset>
-      <button className="mt-4 rounded-lg bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" type="submit" disabled={pending}>{policy === null ? 'Create policy' : 'Save policy'}</button>
+      {policy !== null ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm" data-testid="duplicate-punch-setting">
+          <label className="flex items-center gap-2">
+            <span className="font-semibold text-stone-600">Duplicate punch window (seconds)</span>
+            <input aria-label="Duplicate punch window in seconds" className="w-24 rounded-lg border border-stone-300 px-2 py-1" inputMode="numeric" value={duplicateSeconds} onChange={(event) => setDuplicateSeconds(event.target.value)} />
+          </label>
+          <span className="text-xs text-stone-500">{Number(storedDuplicate) === 0 ? 'Disabled (0)' : `Enabled: ${storedDuplicate} s`}</span>
+          <CompactInfo label="About the duplicate punch window" title="Duplicate punch window">
+            0 (default) uses every punch. From 1 to 600: during calculation only, punches within this many seconds of the first punch of a group count once; the first group keeps its earliest punch and the last group its latest. Stored punches are never changed, and ignored punches are listed on the calculated day. Days already calculated keep their results until recalculated.
+          </CompactInfo>
+          {!duplicateValid ? <span className="text-xs font-semibold text-red-700" role="alert">Enter a whole number from 0 to 600.</span> : duplicateChanged ? <span className="text-xs font-semibold text-amber-800" role="status">Unsaved change: save the policy to apply it.</span> : null}
+        </div>
+      ) : null}
+      <button className="mt-4 rounded-lg bg-stone-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" type="submit" disabled={pending || (policy !== null && !duplicateValid)}>{policy === null ? 'Create policy' : 'Save policy'}</button>
     </form>
   );
 }
@@ -557,30 +632,6 @@ function AssignmentSection({ setup, onAssign, onNotice }: {
   );
 }
 
-/** ATT-WINDOW-02B-3C-2: the four stored policy fields that setup shows but never changes. */
-function PolicyReadOnlyFields({ policy }: { policy: AttendanceSetupPolicy }) {
-  const items: Array<[string, string]> = [
-    ['Weekly-off status code', policy.non_working_status_code ?? 'Not set'],
-    ['Worked weekly-off status code', policy.non_working_attended_status_code ?? 'Not set'],
-    ['Attendance correction', correctionFieldsLabel(policy.correction_fields)],
-    ['Missing-punch requests', policy.missing_punch_requests === undefined ? 'Not reported' : policy.missing_punch_requests ? 'Allowed' : 'Not allowed'],
-  ];
-
-  return (
-    <section className="rounded-xl border border-stone-200 bg-white px-4 py-4 shadow-sm" aria-label="Other policy settings">
-      <h3 className="font-semibold">Other policy settings</h3>
-      <p className="mt-1 text-sm text-stone-600">Shown for reference. These settings are not changed on this page.</p>
-      <dl className="mt-3 grid gap-3 sm:grid-cols-2 md:grid-cols-4">
-        {items.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs font-semibold uppercase tracking-wide text-stone-500">{label}</dt>
-            <dd className="mt-1 text-sm font-semibold text-stone-900">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
 
 const rangeStateLabels = { in_force: 'In force', scheduled: 'Scheduled', ended: 'Ended' } as const;
 const rangeFields: ReadonlyArray<keyof PunchTimeRangeDraft> = ['opens_at', 'closes_at', 'closes_next_day', 'effective_from', 'effective_to'];

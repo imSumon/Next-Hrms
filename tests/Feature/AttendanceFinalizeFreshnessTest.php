@@ -226,7 +226,7 @@ class AttendanceFinalizeFreshnessTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]));
     }
 
     private function punch(Company $company, Employee $employee, string $eventAt): void
@@ -254,7 +254,7 @@ class AttendanceFinalizeFreshnessTest extends EmployeeDatabaseTestCase
         $id = $this->postJson('/api/attendance/corrections', ['employee_id' => $employee->id, 'work_date' => $workDate, 'status_code' => 'SL', 'reason' => 'Synthetic correction'])->assertCreated()->json('id');
         $operator = auth()->user();
         $checker = $this->signInFor($company, false);
-        $this->grantWriter($company, $checker);
+        $this->grantCorrectionDecision($company, $checker);
         $this->postJson('/api/attendance/corrections/'.$id.'/decision', ['decision' => 'approved'])->assertOk();
         $this->actingAs($operator);
         $this->withSession([CompanyContext::SESSION_KEY => $company->id]);

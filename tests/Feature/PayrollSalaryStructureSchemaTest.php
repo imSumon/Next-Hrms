@@ -35,6 +35,12 @@ class PayrollSalaryStructureSchemaTest extends EmployeeDatabaseTestCase
 {
     use LeaveFixtures;
 
+    /** ATT-FIX-01B2: these tests record their own employment episodes. */
+    protected function syntheticEmploymentEpisodes(): bool
+    {
+        return false;
+    }
+
     private const CHECK = EmployeeSalaryAssignment::DEFERRED_LINE_CHECK;
 
     public function test_the_schema_constraints_and_triggers_are_present(): void
@@ -426,8 +432,8 @@ class PayrollSalaryStructureSchemaTest extends EmployeeDatabaseTestCase
         foreach ($keys as $key) {
             $this->assertStringContainsString("'".$key."'", $definition, $key);
         }
-        // PAY-M2A-S2 appends manage_payroll_policy after the existing keys.
-        $this->assertSame([...$keys, 'manage_payroll_policy'], AttendancePayrollActionGrant::ACTIONS);
+        // PAY-M2A-S2 appends manage_payroll_policy after the existing keys; ATT-FIX-01C then appends decide_attendance_correction.
+        $this->assertSame([...$keys, 'manage_payroll_policy', 'decide_attendance_correction'], AttendancePayrollActionGrant::ACTIONS);
 
         $f = $this->salaryFixture('Synthetic PAY Grant');
         // Scoped to the synthetic company: nothing grants the new key automatically.

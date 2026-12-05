@@ -7,6 +7,11 @@ use App\Models\AttendanceCorrection;
 use App\Models\AttendanceCorrectionValue;
 use App\Models\AttendanceDayResult;
 use App\Models\AttendanceDayResultVersion;
+use App\Models\AttendancePayrollActionGrant;
+use App\Models\Employee;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -82,6 +87,10 @@ class AttendanceCorrectionRegistry
     public function decide(string $companyId, string $correctionId, string $decision): AttendanceCorrection
     {
         $actorId = $this->actorId();
+        // ATT-FIX-01C (H9): deciding needs the dedicated grant in this company, whatever the route.
+        if (! app(AttendancePayrollActionGrantCheck::class)->allows($actorId, $companyId, AttendancePayrollActionGrant::DECIDE_ATTENDANCE_CORRECTION)) {
+            throw new AuthorizationException('Deciding an attendance correction needs the decide_attendance_correction grant for the active company.');
+        }
         if (! in_array($decision, ['approved', 'rejected'], true)) {
             throw ValidationException::withMessages([
                 'decision' => 'The decision must approve or reject the correction.',
@@ -214,6 +223,47 @@ class AttendanceCorrectionRegistry
         }
 
         return $decided;
+    }
+
+    /**
+     * ATT-FIX-01C (H9): submitted corrections of one company, oldest first, with the original and
+     * requested status, so an independent decider can judge them without punch-recording access.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function pending(string $companyId): Collection
+    {
+        $corrections = AttendanceCorrection::query()
+            ->where('company_id', $companyId)
+            ->where('correction_state', 'submitted')
+            ->orderBy('requested_at')
+            ->orderBy('id')
+            ->get();
+        $values = AttendanceCorrectionValue::query()
+            ->where('company_id', $companyId)
+            ->whereIn('attendance_correction_id', $corrections->pluck('id'))
+            ->whereIn('value_stage', ['original', 'requested'])
+            ->get()
+            ->groupBy('attendance_correction_id');
+        $employees = Employee::query()->where('company_id', $companyId)->whereIn('id', $corrections->pluck('employee_id'))->get()->keyBy('id');
+        $requesters = User::query()->whereIn('id', $corrections->pluck('requested_by_user_id'))->pluck('name', 'id');
+
+        return $corrections->map(function (AttendanceCorrection $correction) use ($values, $employees, $requesters): array {
+            $stage = fn (string $name): ?string => $values->get($correction->id)?->firstWhere('value_stage', $name)?->field_value;
+
+            return [
+                'id' => $correction->id,
+                'employee_id' => $correction->employee_id,
+                'employee_code' => $employees->get($correction->employee_id)?->employee_code,
+                'display_name' => $employees->get($correction->employee_id)?->display_name,
+                'work_date' => $correction->work_date?->toDateString(),
+                'original_status_code' => $stage('original'),
+                'requested_status_code' => $stage('requested'),
+                'reason' => $correction->reason,
+                'requested_by_user_id' => $correction->requested_by_user_id,
+                'requested_by_name' => $requesters->get($correction->requested_by_user_id),
+            ];
+        });
     }
 
     private function pointer(string $companyId, string $employeeId, string $workDate): AttendanceDayResult

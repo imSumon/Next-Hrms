@@ -1,0 +1,521 @@
+/* UI-04: NREE Crystal Blue navigation */
+
+.nree-crystal-sidebar {
+    --nree-workspace: #EEF3F9;
+    --nree-active-text: #173653;
+    --nree-curve: 12px;
+
+    position: relative;
+    overflow: visible;
+    box-shadow:
+        inset 1px 0 0 rgba(255,255,255,.35),
+        inset -1px 0 0 rgba(10,45,83,.30),
+        inset 0 1px 0 rgba(255,255,255,.30),
+        0 3px 8px rgba(23,62,109,.12) !important;
+}
+
+/* Continuous crystal-blue menu surface */
+
+.nree-crystal-sidebar .ant-menu,
+.nree-crystal-sidebar .ant-menu-sub,
+.nree-crystal-sidebar .ant-menu-submenu-title,
+.nree-crystal-mobile-menu .ant-menu,
+.nree-crystal-mobile-menu .ant-menu-sub {
+    background: transparent !important;
+    border-inline-end: none !important;
+}
+
+.nree-crystal-sidebar .ant-menu-submenu-selected
+> .ant-menu-submenu-title {
+    color: #FFFFFF !important;
+}
+
+/* Controlled hover reflection */
+
+.nree-crystal-sidebar .ant-menu-item:not(.ant-menu-item-selected):hover,
+.nree-crystal-sidebar .ant-menu-submenu-title:hover {
+    background: rgba(255,255,255,.10) !important;
+}
+
+/* Expanded desktop selected leaf */
+
+.nree-sidebar-expanded .ant-menu-item-selected {
+    position: relative;
+    overflow: visible !important;
+    width: calc(100% - 8px) !important;
+    margin-inline-start: 8px !important;
+    margin-inline-end: 0 !important;
+    border-radius: 8px 0 0 8px !important;
+    background: var(--nree-workspace) !important;
+    color: var(--nree-active-text) !important;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.65);
+}
+
+/* Inverse upper and lower right curves */
+
+.nree-sidebar-expanded .ant-menu-item-selected::before,
+.nree-sidebar-expanded .ant-menu-item-selected::after {
+    content: "";
+    position: absolute;
+    display: block;
+    right: 0;
+    left: auto;
+    width: var(--nree-curve);
+    height: var(--nree-curve);
+    background: transparent;
+    border: none;
+    opacity: 1;
+    transform: none;
+    pointer-events: none;
+}
+
+.nree-sidebar-expanded .ant-menu-item-selected::before {
+    top: calc(-1 * var(--nree-curve));
+    bottom: auto;
+    border-bottom-right-radius: var(--nree-curve);
+    box-shadow: 4px 4px 0 4px var(--nree-workspace);
+    clip-path: inset(0 0 0 0);
+}
+
+.nree-sidebar-expanded .ant-menu-item-selected::after {
+    bottom: calc(-1 * var(--nree-curve));
+    top: auto;
+    border-top-right-radius: var(--nree-curve);
+    box-shadow: 4px -4px 0 4px var(--nree-workspace);
+    clip-path: inset(0 0 0 0);
+}
+
+/* Selected text and icons */
+
+.nree-crystal-sidebar .ant-menu-item-selected,
+.nree-crystal-sidebar .ant-menu-item-selected .anticon,
+.nree-crystal-mobile-menu .ant-menu-item-selected,
+.nree-crystal-mobile-menu .ant-menu-item-selected .anticon {
+    color: #173653 !important;
+}
+
+/* Collapsed and mobile selected states */
+
+.nree-sidebar-collapsed .ant-menu-item-selected,
+.nree-crystal-mobile-menu .ant-menu-item-selected {
+    background: #EEF3F9 !important;
+    border-radius: 8px !important;
+}
+
+/* Crystal glass collapse trigger */
+
+.nree-crystal-sidebar .ant-layout-sider-trigger {
+    background: linear-gradient(
+        180deg,
+        #508CC2 0%,
+        #285E96 40%,
+        #173E6D 100%
+    ) !important;
+
+    color: #FFFFFF;
+    border-radius: 0 0 12px 12px;
+    box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.35),
+        inset 0 -1px 0 rgba(0,0,0,.15);
+}
+
+/* NAV-03E: Persistent workspace geometry */
+
+.nree-persistent-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.nree-persistent-shell > header {
+    flex-shrink: 0;
+}
+
+.nree-persistent-layout {
+    flex: 1 0 auto;
+    min-width: 0;
+    align-items: stretch;
+}
+
+.nree-persistent-layout > .ant-layout-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.nree-persistent-layout > .ant-layout-content > footer {
+    margin-top: auto;
+    padding-top: 12px;
+}
+
+.nree-persistent-layout > .ant-layout-content > footer::before {
+    content: "";
+    display: block;
+    flex-basis: 100%;
+    height: 0;
+}
+
+/* NAV-03E: Stable page header geometry */
+
+.nree-persistent-layout > .ant-layout-content > .nree-page-header {
+    min-height: 64px;
+    flex-shrink: 0;
+}
+
+/* Crystal Blue glass header */
+.nree-crystal-header {
+    background: var(--nree-header-gradient, linear-gradient(180deg, #FFFFFF 0%, #F3F9FF 18%, #E0EDF9 50%, #D0E1F2 100%)) !important;
+    box-shadow: var(--nree-header-shadow, inset 0 1px 0 rgba(255,255,255,0.65), 0 2px 5px rgba(23,62,109,0.10)) !important;
+    border-bottom: 1px solid var(--nree-workspace, #EEF3F9) !important;
+}
+
+/* Sidebar NREE branding top section */
+.nree-sidebar-brand-logo {
+    width: 24px;
+    height: 24px;
+    margin-bottom: 0.25rem;
+    filter: brightness(1.1);
+}
+
+/* Sidebar authenticated user profile at bottom */
+.nree-sidebar-user-profile {
+    font-size: 0.65rem;
+    color: #64788b;
+}
+
+/* CRYSTAL-UI-03: embossed glass branding */
+.nree-glass-brand {
+    margin: 14px 12px 18px;
+    padding: 12px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,.42);
+    background: linear-gradient(
+        145deg,
+        rgba(255,255,255,.42),
+        rgba(190,225,255,.18) 48%,
+        rgba(255,255,255,.08)
+    );
+    box-shadow:
+        inset 0 2px 3px rgba(255,255,255,.48),
+        inset 0 -3px 8px rgba(12,48,90,.18),
+        0 6px 16px rgba(8,32,65,.24);
+    backdrop-filter: blur(12px);
+}
+
+.nree-glass-logo {
+    display: block;
+    width: 170px;
+    max-width: 100%;
+    height: auto;
+    max-height: 100px;
+    object-fit: contain;
+    filter:
+        drop-shadow(0 1px 1px rgba(255,255,255,.65))
+        drop-shadow(0 4px 4px rgba(8,32,65,.32));
+}
+
+.nree-glass-logo-small {
+    width: 34px;
+    height: auto;
+    object-fit: contain;
+}
+
+.nree-sidebar-collapsed .nree-glass-brand {
+    margin: 10px 5px;
+    padding: 8px 3px;
+}
+
+/* CRYSTAL-UI-04: refined NREE branding */
+.nree-glass-brand {
+    margin: 12px 10px 14px;
+    padding: 8px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.nree-glass-logo {
+    width: 144.5px;
+    max-width: 100%;
+    height: auto;
+    max-height: 85px;
+    object-fit: contain;
+    filter:
+        drop-shadow(0 -1px 1px rgba(255,255,255,.55))
+        drop-shadow(0 2px 2px rgba(5,25,55,.25));
+}
+
+/* CRYSTAL-UI-04B: sidebar and workspace alignment */
+
+.nree-sidebar-account {
+    position: sticky;
+    bottom: 56px;
+    margin: auto 10px 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255,255,255,.20);
+    min-width: 0;
+    z-index: 2;
+}
+
+.nree-sidebar-account .ant-btn {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 38px;
+    padding: 0 9px;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,.25);
+    background: rgba(255,255,255,.10);
+    box-shadow: none;
+}
+
+.nree-sidebar-account .ant-space {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+}
+
+.nree-sidebar-account .ant-space-item:nth-child(2) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: left;
+}
+
+.nree-sidebar-account .ant-space-item:nth-child(2) span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nree-sidebar-collapsed .nree-sidebar-account {
+    margin-inline: 8px;
+}
+
+.nree-sidebar-collapsed .nree-sidebar-account .ant-space {
+    justify-content: center;
+}
+
+.nree-sidebar-collapsed .nree-sidebar-account .ant-space-item:nth-child(2),
+.nree-sidebar-collapsed .nree-sidebar-account .ant-space-item:nth-child(3) {
+    display: none;
+}
+
+.nree-persistent-layout > .ant-layout-content {
+    box-sizing: border-box;
+    padding-right: 20px;
+    padding-bottom: 12px;
+}
+
+.nree-persistent-layout > .ant-layout-content > header {
+    margin-bottom: 16px;
+    border-radius: 0 0 10px 10px;
+}
+
+/* CRYSTAL-UI-05: stable application shell */
+
+.nree-crystal-sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    height: 100dvh;
+}
+
+.nree-crystal-sidebar > .ant-layout-sider-children {
+    height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+    padding-bottom: 48px;
+}
+
+.nree-sidebar-frame {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+}
+
+/* Clean official branding */
+
+.nree-glass-brand {
+    flex-shrink: 0;
+    margin: 14px 14px 18px;
+    padding: 10px;
+    background: #ffffff;
+    border: none;
+    border-radius: 8px;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.nree-glass-logo {
+    width: 144.5px;
+    max-height: 85px;
+    height: auto;
+    object-fit: contain;
+    filter: none;
+}
+
+.nree-glass-logo-small {
+    width: 34px;
+    filter: none;
+}
+
+/* Independent navigation scrolling */
+
+.nree-sidebar-navigation {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,.25) transparent;
+}
+
+/* Dedicated account section */
+
+.nree-sidebar-account {
+    position: static;
+    bottom: auto;
+    flex: 0 0 auto;
+    margin: 8px 10px 12px;
+    padding-top: 10px;
+    background: transparent;
+    z-index: auto;
+}
+
+.nree-sidebar-account .ant-btn {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+/* Consistent workspace gutters */
+
+.nree-workspace-content {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 0 20px 16px !important;
+}
+
+.nree-workspace-content > header {
+    margin-bottom: 16px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+    .nree-workspace-content {
+        padding: 0 12px 12px !important;
+    }
+}
+
+/* CRYSTAL-UI-05A: compact white branding */
+
+.nree-sidebar-expanded .nree-glass-brand {
+    box-sizing: border-box;
+    width: 75%;
+    margin: 12px auto 16px;
+    padding: 8px;
+}
+
+.nree-glass-logo {
+    width: 108.4px;
+    max-height: 63.75px;
+    height: auto;
+    filter: none;
+}
+
+
+/* HR-DASH-02: Continuous sidebar and fixed account geometry */
+
+.nree-crystal-sidebar {
+    position: relative !important;
+    align-self: stretch !important;
+    height: auto !important;
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.nree-crystal-sidebar > .ant-layout-sider-children {
+    position: sticky;
+    top: 0;
+    height: 100vh !important;
+    height: 100dvh !important;
+    min-height: 0;
+    padding-bottom: 48px;
+}
+
+.nree-sidebar-frame {
+    height: 100%;
+    min-height: 0;
+}
+
+.nree-sidebar-navigation {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.nree-sidebar-account {
+    flex-shrink: 0;
+}
+
+.nree-crystal-sidebar .ant-layout-sider-trigger {
+    border-radius: 0;
+}
+
+/* UI-LOGO-01: white logo holder attached to the sidebar top edge, with smooth
+   concave shoulders flowing from the top edge and softly rounded bottom corners. */
+.nree-glass-brand {
+    --nree-logo-shoulder: 18px;
+    position: relative;
+    overflow: visible;
+    border-radius: 0 0 16px 16px !important;
+}
+
+/* UI-LOGO-01B: compact holder (150 px wide, 8 px shorter, logo lifted 5 px); the extra
+   bottom margin keeps the menu where it was. The logo itself stays 108 x 56 px. */
+.nree-sidebar-expanded .nree-glass-brand {
+    width: 150px;
+    margin-top: 0;
+    margin-bottom: 24px;
+    padding: 9px 10px 7px;
+}
+
+.nree-sidebar-collapsed .nree-glass-brand {
+    --nree-logo-shoulder: 10px;
+    margin: 0 12px 14px;
+    padding: 10px 4px 8px;
+    border-radius: 0 0 10px 10px !important;
+}
+
+.nree-glass-brand::before,
+.nree-glass-brand::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: var(--nree-logo-shoulder);
+    height: var(--nree-logo-shoulder);
+    pointer-events: none;
+}
+
+.nree-glass-brand::before {
+    left: calc(-1 * var(--nree-logo-shoulder));
+    background: radial-gradient(circle at 0 100%, transparent calc(var(--nree-logo-shoulder) - 0.5px), #ffffff var(--nree-logo-shoulder));
+}
+
+.nree-glass-brand::after {
+    right: calc(-1 * var(--nree-logo-shoulder));
+    background: radial-gradient(circle at 100% 100%, transparent calc(var(--nree-logo-shoulder) - 0.5px), #ffffff var(--nree-logo-shoulder));
+}

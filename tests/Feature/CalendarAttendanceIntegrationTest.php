@@ -92,7 +92,9 @@ class CalendarAttendanceIntegrationTest extends EmployeeDatabaseTestCase
         $rosterOffOnException = $this->calculate($employee, '2026-09-18');
         $draftOnHoliday = $this->calculate($employee, '2026-09-09');
 
-        $this->assertSame(['P', 'working', $this->versionOf($late)], [$rosteredHoliday['status_code'], $rosteredHoliday['day_kind'], $rosteredHoliday['shift_version_id']]);
+        // D-P1-B: the roster sets the schedule (Late shift window) but the holiday entitlement is kept.
+        $this->assertSame(['HW', 'holiday', 'holiday', $this->versionOf($late)], [$rosteredHoliday['status_code'], $rosteredHoliday['day_kind'], $rosteredHoliday['overridden_calendar_day_kind'], $rosteredHoliday['shift_version_id']]);
+        $this->assertNotNull($rosteredHoliday['selected_in_event_id'], 'Punches in the rostered window are the holiday-work evidence.');
         $this->assertSame(['O', 'roster_off'], [$rosterOffOnException['status_code'], $rosterOffOnException['day_kind']]);
         $this->assertSame(['H', 'holiday', $this->versionOf($general)], [$draftOnHoliday['status_code'], $draftOnHoliday['day_kind'], $draftOnHoliday['shift_version_id']]);
     }
@@ -237,7 +239,7 @@ class CalendarAttendanceIntegrationTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]));
     }
 
     private function punch(Company $company, Employee $employee, string $eventAt): void

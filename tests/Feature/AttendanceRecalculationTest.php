@@ -101,7 +101,7 @@ class AttendanceRecalculationTest extends EmployeeDatabaseTestCase
         $approved = $this->postJson('/api/attendance/corrections', ['employee_id' => $employee->id, 'work_date' => '2026-09-01', 'status_code' => 'SL', 'reason' => 'Synthetic leave'])->assertCreated()->json('id');
         $operator = auth()->user();
         $checker = $this->signInFor($setup, false);
-        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $setup->id, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($setup, $checker);
         $this->postJson('/api/attendance/corrections/'.$approved.'/decision', ['decision' => 'approved'])->assertOk();
         $this->actingAs($operator);
         $this->withSession([CompanyContext::SESSION_KEY => $setup->id]);
@@ -268,7 +268,7 @@ class AttendanceRecalculationTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]));
     }
 
     private function punch(Company $company, Employee $employee, string $eventAt): void

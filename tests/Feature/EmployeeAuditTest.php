@@ -172,7 +172,7 @@ class EmployeeAuditTest extends EmployeeDatabaseTestCase
             'display_name' => 'North Fran Updated',
         ])->assertRedirect();
 
-        $this->signInFor($company, false);
+        $this->signInAsDirectoryViewer($company);
 
         $this->get('/employees/'.$employee->id)
             ->assertOk()

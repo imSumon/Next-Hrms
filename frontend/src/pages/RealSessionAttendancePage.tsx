@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { PunchAttributionPanel } from '../components/PunchAttributionPanel';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
+import { useNavigationAccess } from '../lib/navigationAccess';
 import {
   attendanceMessages,
   calculateAttendanceDay,
@@ -24,34 +23,13 @@ import {
 import { defaultMissingSide, singlePunchBasisLabel } from '../lib/singlePunchView';
 
 export function RealSessionAttendancePage() {
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Attendance — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Attendance navigation">
-            <Link className="font-semibold text-indigo-700" to="/session/attendance/periods">Periods and reports</Link>
-            <a className="font-semibold text-indigo-700" href="/company">Company</a>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Punches & Day Results'}>
+      <>
         <AttendanceWorkspace />
-      </main>
-    </div>
+      </>
+    </AppShell>
   );
 }
 
@@ -155,7 +133,7 @@ function Blocked({ result }: { result: { status: string; message?: string } }) {
   if (result.status === 'unauthenticated') {
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-        <h1 className="text-xl font-semibold">{attendanceMessages.unauthenticated}</h1>
+        <h2 className="text-xl font-semibold">{attendanceMessages.unauthenticated}</h2>
         <p className="mt-3">
           <a className="font-semibold text-indigo-700" href="/login">Open Laravel login</a>
         </p>
@@ -165,7 +143,7 @@ function Blocked({ result }: { result: { status: string; message?: string } }) {
   if (result.status === 'forbidden' && result.message === 'An active company must be selected.') {
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-        <h1 className="text-xl font-semibold">An active company must be selected.</h1>
+        <h2 className="text-xl font-semibold">An active company must be selected.</h2>
         <p className="mt-3">
           <a className="font-semibold text-indigo-700" href="/company">Choose a company</a>
         </p>
@@ -175,14 +153,14 @@ function Blocked({ result }: { result: { status: string; message?: string } }) {
   if (result.status === 'forbidden') {
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-        <h1 className="text-xl font-semibold">{attendanceMessages.forbidden}</h1>
+        <h2 className="text-xl font-semibold">{attendanceMessages.forbidden}</h2>
         {result.message && result.message !== attendanceMessages.forbidden ? <p className="mt-3">{result.message}</p> : null}
       </section>
     );
   }
   return (
     <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-      <h1 className="text-xl font-semibold">{attendanceMessages.error}</h1>
+      <h2 className="text-xl font-semibold">{attendanceMessages.error}</h2>
     </section>
   );
 }
@@ -496,6 +474,8 @@ function CorrectionForm({ detail, onChanged, onNotice }: { detail: AttendanceDay
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false);
   const submitted = detail.corrections.find((correction) => correction.correction_state === 'submitted');
+  // ATT-FIX-01C (H9): only a holder of decide_attendance_correction decides; the server also refuses the requester.
+  const canDecide = useNavigationAccess().correctionDecisions;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -541,9 +521,14 @@ function CorrectionForm({ detail, onChanged, onNotice }: { detail: AttendanceDay
       </div>
       <div className="mt-4 flex flex-wrap gap-3">
         <button className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-semibold text-white" type="submit" disabled={pending}>Submit correction</button>
-        <button className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold" type="button" disabled={pending || !submitted} onClick={() => void decide('approved')}>Approve</button>
-        <button className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold" type="button" disabled={pending || !submitted} onClick={() => void decide('rejected')}>Reject</button>
+        {canDecide ? (
+          <>
+            <button className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold" type="button" disabled={pending || !submitted} onClick={() => void decide('approved')}>Approve</button>
+            <button className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold" type="button" disabled={pending || !submitted} onClick={() => void decide('rejected')}>Reject</button>
+          </>
+        ) : null}
       </div>
+      {submitted && !canDecide ? <p className="mt-2 text-xs text-stone-500">A submitted correction is decided by an independent reviewer with the correction-decision grant, in Correction Approvals.</p> : null}
       {detail.corrections.length > 0 ? (
         <ul className="mt-4 space-y-2 text-sm text-stone-600">
           {detail.corrections.map((correction) => (

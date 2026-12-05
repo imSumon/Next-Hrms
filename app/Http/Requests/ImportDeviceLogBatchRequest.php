@@ -22,6 +22,9 @@ class ImportDeviceLogBatchRequest extends FormRequest
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'confirm' => ['sometimes', 'boolean'],
             'fingerprint' => ['required_if:confirm,true', 'nullable', 'string', 'size:64'],
+            // ATT-SYNC-03: optional narrowing for controlled runs, bound into the fingerprint.
+            'source_event_ids' => ['sometimes', 'array', 'min:1', 'max:50'],
+            'source_event_ids.*' => ['string', 'distinct', 'regex:/^all_att_log:[1-9][0-9]*$/'],
             'event_at' => ['prohibited'],
             'timezone' => ['prohibited'],
         ];

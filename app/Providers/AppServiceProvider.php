@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Console\LocalTestDatabaseGuard;
 use App\Models\CompanyMembership;
+use App\Employees\EmployeeDirectoryAccess;
 use App\Punch\PunchRecordingWriterGrant;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -31,6 +32,7 @@ class AppServiceProvider extends ServiceProvider
     {
         View::share('canManageEmployees', false);
         View::share('canOpenAttendance', false);
+        View::share('canViewEmployeeDirectory', false);
         View::share('navMemberships', collect());
 
         View::composer('layouts.hrms', function ($view): void {
@@ -47,6 +49,8 @@ class AppServiceProvider extends ServiceProvider
 
             $view->with('navMemberships', $memberships);
             $view->with('canManageEmployees', (bool) ($current->can_manage_employees ?? false));
+            $view->with('canViewEmployeeDirectory', $user !== null && $current !== null
+                && app(EmployeeDirectoryAccess::class)->allowsDirectory((string) $user->id, (string) $current->company_id));
             $view->with('canOpenAttendance', $user !== null && $current !== null
                 && app(PunchRecordingWriterGrant::class)->allows((string) $user->id, (string) $current->company_id));
         });

@@ -325,6 +325,6 @@ class RosterWorkflowTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code, ?string $departmentId = null): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code, 'department_id' => $departmentId]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code, 'department_id' => $departmentId]));
     }
 }

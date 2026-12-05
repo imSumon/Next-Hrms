@@ -58,6 +58,8 @@ class AuditEvent extends Model
     /** UAT-LOGIN-01: a local test-database-only demo sign-in of a Phase 1 UAT account. */
     public const ACTION_UAT_DEMO_LOGIN = 'uat_demo_login';
 
+    public const ACTION_UAT_QUICK_LOGIN = 'uat_quick_login';
+
     public const ACTION_MEMBERSHIP_DEACTIVATED = 'membership_deactivated';
 
     /**

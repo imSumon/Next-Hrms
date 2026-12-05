@@ -20,7 +20,7 @@ class EmployeeDirectoryJsonTest extends EmployeeDatabaseTestCase
         $northEmployee = $this->makeEmployee($north, 'SYN-100', 'North Ada Sample');
         $this->makeEmployee($south, 'SYN-100', 'South Ada Sample');
         $this->makeEmployee($north, 'SYN-200', 'North Ben Sample');
-        $this->signInFor($north, false);
+        $this->signInAsDirectoryViewer($north);
 
         $response = $this->getJson('/api/employees?company_id='.$south->id)
             ->assertOk()

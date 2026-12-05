@@ -38,8 +38,6 @@ class DeviceEventIngestion
 
     public const SOURCE_EVENT_CONFLICT = 'source_event_conflict';
 
-    public const POSSIBLE_DUPLICATE = 'possible_duplicate';
-
     public function __construct(private PunchRecordingRegistry $punches) {}
 
     /**
@@ -79,7 +77,7 @@ class DeviceEventIngestion
                     && (bool) $event->event_at?->equalTo($instant));
 
                 return $unchanged
-                    ? $this->outcome(self::ALREADY_RECORDED, 'This source event is already a punch event in this company with the same card and time. Repeat handling is unresolved (PUNCH-CONF-002).')
+                    ? $this->outcome(self::ALREADY_RECORDED, 'This source event is already a punch event in this company with the same card and time. Repeating it stores nothing (PUNCH-CONF-002: idempotent).')
                     : $this->outcome(self::SOURCE_EVENT_CONFLICT, 'This source event id was recorded before with a different card, time, or company. Nothing was stored; the change needs review.');
             }
             if ($instant === null) {
@@ -99,13 +97,12 @@ class DeviceEventIngestion
             if ($this->punches->heldByAnotherCompany($companyId, $identityValue, $instant)) {
                 return $this->outcome(self::AMBIGUOUS, 'Another company also holds this card at the event time. The shared log cannot attribute the row.');
             }
-            if ($this->punches->sameTimeEventExists($companyId, $identityValue, $instant)) {
-                return $this->outcome(self::POSSIBLE_DUPLICATE, 'A punch for this card at the same time is already recorded. Same-time handling is unresolved (PUNCH-CONF-002).');
-            }
-
+            // PUNCH-CONF-002 (revised): a distinct source event at the same instant is kept as
+            // its own event and reported; near-duplicates are handled only during calculation.
+            $sameInstant = $this->punches->sameTimeEventExists($companyId, $identityValue, $instant);
             $event = $this->punches->appendDeviceEvent($identityValue, $instant, $sourceEventId);
 
-            return $this->outcome(self::RECORDED, null, (string) $event->id, $event->punch_identity_id, $event->identity?->employee_id);
+            return $this->outcome(self::RECORDED, $sameInstant ? 'Recorded as a distinct source event at the same instant as an existing punch for this card (PUNCH-CONF-002).' : null, (string) $event->id, $event->punch_identity_id, $event->identity?->employee_id) + ['same_instant' => $sameInstant];
         });
     }
 

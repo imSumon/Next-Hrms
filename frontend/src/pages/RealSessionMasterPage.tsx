@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import {
   createMasterRecord,
   fetchMasterPage,
@@ -37,32 +36,13 @@ export function RealSessionDesignationsPage() {
 function RealSessionMasterPage({ kind }: { kind: MasterKind }) {
   const { recordId } = useParams();
   const label = masterLabel(kind);
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = `${label} — Universal HRMS`;
-  }, [label]);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label={`${label} navigation`}>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={label}>
+      <>
         {recordId ? <MasterRecordView kind={kind} recordId={recordId} /> : <MasterListView kind={kind} />}
-      </main>
-    </div>
+      </>
+    </AppShell>
   );
 }
 
@@ -96,7 +76,7 @@ function MasterListView({ kind }: { kind: MasterKind }) {
   return (
     <>
       <p className="text-sm text-stone-500">Laravel session / {label}</p>
-      <h1 className="mt-1 text-2xl font-semibold text-stone-900">{label}</h1>
+      <h2 className="mt-1 text-2xl font-semibold text-stone-900">{label}</h2>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
         These records belong to the company selected by the Laravel session. They are not assigned to employees on this page.
       </p>
@@ -281,7 +261,7 @@ function MasterRecordView({ kind, recordId }: { kind: MasterKind; recordId: stri
         <Link className="text-indigo-700" to={`/session/${masterPath(kind)}`}>{masterLabel(kind)}</Link>
         <span> / {record.name}</span>
       </p>
-      <h1 className="mt-1 text-2xl font-semibold">{record.name}</h1>
+      <h2 className="mt-1 text-2xl font-semibold">{record.name}</h2>
       <p className="mt-1 text-stone-500">{record.company_name} · {record.code ?? '—'} · {record.status}</p>
       {record.can_manage_organization_masters ? <EditForm kind={kind} record={record} onUpdated={setRecord} /> : null}
       <ChangeHistory changes={record.changes} />

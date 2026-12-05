@@ -37,6 +37,8 @@ class AttendanceDayResultVersion extends Model
         'override_out_request_id',
         'calculated_at',
         'day_kind',
+        'overridden_calendar_day_kind',
+        'ignored_duplicate_event_ids',
         'leave_request_id',
         'leave_portion',
         'second_half_leave_request_id',
@@ -59,6 +61,7 @@ class AttendanceDayResultVersion extends Model
             'override_in_at' => 'datetime',
             'override_out_at' => 'datetime',
             'calculated_at' => 'datetime',
+            'ignored_duplicate_event_ids' => 'array',
         ];
     }
 

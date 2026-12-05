@@ -47,6 +47,12 @@ class AttendanceSetupRegistry
         'holiday_attended_status_code',
     ];
 
+    /** ATT-FIX-01A (B1): weekly-off status codes, saved only when the caller sends them. */
+    public const NON_WORKING_FIELDS = ['non_working_status_code', 'non_working_attended_status_code'];
+
+    /** ATT-FIX-02 (B2): correction and missing-punch request settings, saved only when the caller sends them. */
+    public const REQUEST_SETTING_FIELDS = ['correction_fields', 'missing_punch_requests'];
+
     /**
      * @return array<string, mixed>
      */
@@ -84,6 +90,8 @@ class AttendanceSetupRegistry
                 'missing_punch_requests' => (bool) $policy->missing_punch_requests,
                 // ATT-CALC-LOGIC-03: the stored rule; a database without the column behaves as the default.
                 'single_punch_rule' => $policy->getAttribute('single_punch_rule') ?? AttendancePolicy::SINGLE_PUNCH_TREAT_AS_IN,
+                // PUNCH-CONF-002: 0 = off; a database without the column behaves as off.
+                'duplicate_punch_seconds' => (int) ($policy->getAttribute('duplicate_punch_seconds') ?? 0),
             ],
             'shifts' => $shifts->map(fn (Shift $shift): array => [
                 'id' => $shift->id,
@@ -156,6 +164,47 @@ class AttendanceSetupRegistry
             }
             $values['single_punch_rule'] = $rule;
         }
+        // PUNCH-CONF-002 (revised): near-duplicate suppression window; an omitted value keeps
+        // the stored one, and a new policy takes the database default 0 (off).
+        if (array_key_exists('duplicate_punch_seconds', $attributes)) {
+            $seconds = $attributes['duplicate_punch_seconds'];
+            if (! is_int($seconds) && ! (is_string($seconds) && ctype_digit($seconds))) {
+                throw ValidationException::withMessages(['duplicate_punch_seconds' => 'The duplicate punch window is a whole number of seconds from 0 (off) to 600.']);
+            }
+            if ((int) $seconds < 0 || (int) $seconds > 600) {
+                throw ValidationException::withMessages(['duplicate_punch_seconds' => 'The duplicate punch window is a whole number of seconds from 0 (off) to 600.']);
+            }
+            $values['duplicate_punch_seconds'] = (int) $seconds;
+        }
+        // ATT-FIX-01A (B1): the weekly-off codes are optional; an omitted field keeps the stored
+        // value (so a caller that does not send them never clears a configured code).
+        foreach (self::NON_WORKING_FIELDS as $field) {
+            if (array_key_exists($field, $attributes)) {
+                $code = $attributes[$field];
+                if ($code !== null && (! is_string($code) || trim($code) === '' || mb_strlen(trim($code)) > 40)) {
+                    throw ValidationException::withMessages([$field => 'A weekly-off status code is text of at most 40 characters.']);
+                }
+                $values[$field] = $code === null ? null : trim($code);
+            }
+        }
+        // ATT-FIX-02 (B2): which fields HR may correct, and whether missing-punch requests are
+        // accepted. Optional; an omitted setting keeps the stored value. These settings only allow
+        // the requests: submitting and deciding them still need their own grants (punch-recording
+        // writer, decide_attendance_correction, review_missing_punch).
+        if (array_key_exists('correction_fields', $attributes)) {
+            $fields = $attributes['correction_fields'] ?? '';
+            if (! is_string($fields) || ! in_array($fields, AttendancePolicy::CORRECTION_FIELD_OPTIONS, true)) {
+                throw ValidationException::withMessages(['correction_fields' => 'Correction fields must be empty (no correction) or status_code.']);
+            }
+            $values['correction_fields'] = $fields;
+        }
+        if (array_key_exists('missing_punch_requests', $attributes)) {
+            $allowed = $attributes['missing_punch_requests'];
+            if (! is_bool($allowed) && ! in_array($allowed, [0, 1, '0', '1'], true)) {
+                throw ValidationException::withMessages(['missing_punch_requests' => 'Missing-punch requests must be enabled or disabled.']);
+            }
+            $values['missing_punch_requests'] = (bool) $allowed;
+        }
 
         return $this->guarded(function () use ($companyId, $values): AttendancePolicy {
             // B5 (ATT-WINDOW-02B-1): the exclusive period lock first, as in finalize(), so
@@ -171,6 +220,7 @@ class AttendanceSetupRegistry
                     'timezone' => 'The attendance timezone cannot change after attendance has been calculated for this company.',
                 ]);
             }
+            $this->assertNonWorkingCodes($policy, $values);
             if (! $policy instanceof AttendancePolicy) {
                 $policy = AttendancePolicy::query()->create($values + [
                     'company_id' => $companyId,
@@ -179,7 +229,7 @@ class AttendanceSetupRegistry
                     'correction_fields' => '',
                 ]);
                 // A rule given at creation is audited with it; otherwise the payload is unchanged.
-                $this->audit($companyId, AuditEvent::SUBJECT_ATTENDANCE_POLICY, $policy->id, AuditEvent::ACTION_ATTENDANCE_POLICY_CREATED, null, $this->policyRow($policy) + (isset($values['single_punch_rule']) ? ['single_punch_rule' => $values['single_punch_rule']] : []));
+                $this->audit($companyId, AuditEvent::SUBJECT_ATTENDANCE_POLICY, $policy->id, AuditEvent::ACTION_ATTENDANCE_POLICY_CREATED, null, $this->policyRow($policy) + (isset($values['single_punch_rule']) ? ['single_punch_rule' => $values['single_punch_rule']] : []) + (isset($values['duplicate_punch_seconds']) ? ['duplicate_punch_seconds' => $values['duplicate_punch_seconds']] : []) + array_intersect_key($values, array_flip([...self::NON_WORKING_FIELDS, ...self::REQUEST_SETTING_FIELDS])));
 
                 return $policy;
             }
@@ -522,6 +572,39 @@ class AttendanceSetupRegistry
     /**
      * @return array<string, mixed>
      */
+    /**
+     * ATT-FIX-01A (B1): the weekly-off-worked code needs a weekly-off code (as the holiday pair),
+     * judged on the stored values with this request applied. A company calculating from imported
+     * legacy roster windows keeps the codes its window configuration set: setup cannot change them.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function assertNonWorkingCodes(?AttendancePolicy $policy, array $values): void
+    {
+        $sent = array_intersect_key($values, array_flip(self::NON_WORKING_FIELDS));
+        if ($sent === []) {
+            return;
+        }
+        if ($policy instanceof AttendancePolicy && $policy->punch_selection === 'margin_first_and_last') {
+            foreach ($sent as $field => $code) {
+                if ($code !== $policy->{$field}) {
+                    throw ValidationException::withMessages([
+                        $field => 'This company calculates attendance from imported legacy roster windows. Its weekly-off codes come from that configuration and cannot be changed here.',
+                    ]);
+                }
+            }
+
+            return;
+        }
+        $base = array_key_exists('non_working_status_code', $sent) ? $sent['non_working_status_code'] : $policy?->non_working_status_code;
+        $attended = array_key_exists('non_working_attended_status_code', $sent) ? $sent['non_working_attended_status_code'] : $policy?->non_working_attended_status_code;
+        if ($attended !== null && $base === null) {
+            throw ValidationException::withMessages([
+                'non_working_status_code' => 'Set the weekly-off status code before the weekly-off-worked status code.',
+            ]);
+        }
+    }
+
     private function policyRow(AttendancePolicy $policy): array
     {
         return [

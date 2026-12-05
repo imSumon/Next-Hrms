@@ -421,13 +421,13 @@ class AttendanceMarginAndPeriodTest extends EmployeeDatabaseTestCase
      * @return array{company: Company, user: User}
      */
     /**
-     * A second punch-recording writer decides, then the original operator is signed in again.
+     * An independent decider (decide_attendance_correction, ATT-FIX-01C) decides, then the original operator is signed in again.
      */
     private function decideAsAnotherWriter(Company $company, string $correctionId, string $decision): void
     {
         $operator = auth()->user();
         $checker = $this->signInFor($company, false);
-        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $company->id, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($company, $checker);
         $this->postJson('/api/attendance/corrections/'.$correctionId.'/decision', ['decision' => $decision])->assertOk();
         $this->actingAs($operator);
         $this->withSession([CompanyContext::SESSION_KEY => $company->id]);
@@ -480,11 +480,11 @@ class AttendanceMarginAndPeriodTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create([
+        return $this->employedSince(Employee::query()->create([
             'company_id' => $company->id,
             'employee_code' => $code,
             'display_name' => 'Synthetic '.$code,
-        ]);
+        ]));
     }
 
     private function shift(Company $company, string $start, string $end): Shift

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, DatePicker, Form, Input, Select, Space, Table, Tag } from 'antd';
 import type { Dayjs } from 'dayjs';
+import { EmployeeWeeklyOffPanel } from '../components/EmployeeWeeklyOffPanel';
 import { ImpactConfirmModal } from '../components/ImpactConfirmModal';
 import { ShiftRosterLayout } from '../components/ShiftRosterLayout';
 import { fetchEmployeeDirectory, type DirectoryEmployee } from '../lib/employeeDirectoryApi';
@@ -20,7 +21,7 @@ type PendingImpact = { message: string; impact: ImpactRow[]; retry: () => Promis
 
 export function RealSessionShiftAssignmentPage() {
   return (
-    <ShiftRosterLayout title="Employee Shift Assignment">
+    <ShiftRosterLayout title="Employee Shift Assignment" info="Assigns shifts in the active company. An assignment gives employees their normal shift for an effective date range. Overlapping ranges are skipped and reported, never overwritten. Dates in finalized periods are refused.">
       <AssignmentWorkspace />
     </ShiftRosterLayout>
   );
@@ -115,7 +116,6 @@ function AssignmentWorkspace() {
 
   return (
     <Space direction="vertical" size="large" className="w-full">
-      <Alert type="info" showIcon message={`Active company: ${options.body.company_name}`} description="An assignment gives employees their normal shift for an effective date range. Overlapping ranges are skipped and reported, never overwritten. Dates in finalized periods are refused." />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <Card title="Select employees">
         <Input.Search placeholder="Search code or name" allowClear value={query} onChange={(event) => setQuery(event.target.value)} onSearch={(value) => void loadEmployees(value.trim(), 1)} className="mb-3 max-w-md" />
@@ -142,6 +142,7 @@ function AssignmentWorkspace() {
           <Button type="primary" htmlType="submit" loading={busy} disabled={selected.length === 0}>Assign</Button>
         </Form>
       </Card>
+      <EmployeeWeeklyOffPanel selected={selected} employeeLabel={(id) => labels.get(id) ?? id} onImpact={setPending} onDone={() => setSelected([])} />
       <Card title="Dated assignments">
         <Table
           size="small"

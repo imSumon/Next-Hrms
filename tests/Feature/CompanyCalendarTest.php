@@ -116,7 +116,7 @@ class CompanyCalendarTest extends EmployeeDatabaseTestCase
     public function test_changes_over_calculated_days_need_confirmation_and_do_not_recalculate(): void
     {
         $setup = $this->company('Synthetic Calendar Impact');
-        $employee = Employee::query()->create(['company_id' => $setup->id, 'employee_code' => 'SYN-CI-1', 'display_name' => 'Synthetic CI-1']);
+        $employee = $this->employedSince(Employee::query()->create(['company_id' => $setup->id, 'employee_code' => 'SYN-CI-1', 'display_name' => 'Synthetic CI-1']));
         $shift = Shift::query()->create(['company_id' => $setup->id, 'name' => 'General']);
         ShiftVersion::query()->create(['company_id' => $setup->id, 'shift_id' => $shift->id, 'start_time' => '09:00', 'end_time' => '18:00', 'crosses_midnight' => false, 'effective_from' => '2026-01-01']);
         ShiftAssignmentCandidate::query()->create(['company_id' => $setup->id, 'employee_id' => $employee->id, 'shift_id' => $shift->id, 'candidate_kind' => 'default']);

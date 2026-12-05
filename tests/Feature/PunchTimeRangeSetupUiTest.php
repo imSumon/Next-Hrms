@@ -95,7 +95,7 @@ class PunchTimeRangeSetupUiTest extends EmployeeDatabaseTestCase
         $this->assertSame(['Early' => [60, 120, false], 'General' => [null, null, false], 'Security Day' => [30, 120, false], 'Security Night' => [30, 120, true]], $versions);
     }
 
-    /** 8: the four stored policy fields are visible, and saving the policy leaves them and its audit payload unchanged. */
+    /** 8: the four stored policy fields are visible, and a policy save that omits them leaves them and its audit payload unchanged (ATT-FIX-01A: the weekly-off codes are now writable when sent). */
     public function test_four_policy_fields_are_visible_and_not_changed_by_the_policy_save(): void
     {
         $company = $this->setupCompany('Synthetic Range Policy Fields');
@@ -110,7 +110,7 @@ class PunchTimeRangeSetupUiTest extends EmployeeDatabaseTestCase
 
         $this->putJson('/api/attendance/setup/policy', [
             'timezone' => 'Asia/Dhaka', 'grace_seconds' => 300, 'late_measured_from' => 'shift_start', 'early_threshold_seconds' => 0,
-            'present_status_code' => 'P', 'incomplete_status_code' => 'A', 'non_working_status_code' => 'X', 'missing_punch_requests' => false,
+            'present_status_code' => 'P', 'incomplete_status_code' => 'A',
         ])->assertOk()->assertJsonPath('policy.non_working_status_code', 'O')->assertJsonPath('policy.missing_punch_requests', true);
         $policy = AttendancePolicy::query()->where('company_id', $company->id)->sole();
         $this->assertSame(['O', 'OW', 'status_code', true, 300], [$policy->non_working_status_code, $policy->non_working_attended_status_code, $policy->correction_fields, $policy->missing_punch_requests, $policy->grace_seconds]);

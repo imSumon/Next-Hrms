@@ -2,10 +2,12 @@
 
 namespace App\Attendance;
 
+use AppmployeesmploymentEligibility;
 use App\Audit\EmployeeAuditTrail;
 use App\Models\AttendancePolicy;
 use App\Models\AuditEvent;
 use App\Models\CompanyMembership;
+use App\Employees\EmploymentEligibility;
 use App\Models\Employee;
 use App\Models\RosterMonth;
 use App\Models\Shift;
@@ -44,6 +46,17 @@ class RosterRegistry
             $employees = Employee::query()->where('company_id', $companyId)->whereIn('id', $employeeIds)->orderBy('id')->lockForUpdate()->pluck('id')->flip();
             if ($employees->count() !== count($employeeIds)) {
                 throw ValidationException::withMessages(['entries' => 'Every employee must belong to the active company.']);
+            }
+            // ATT-FIX-03 (H8-F2): no roster entry (shift or off) outside employment. The whole batch is
+            // refused, like the other entry validations, naming each employee and date; nothing is saved.
+            $byEmployee = [];
+            foreach ($entries as $entry) {
+                $byEmployee[$entry['employee_id']][] = $entry['work_date'];
+            }
+            $outside = app(EmploymentEligibility::class)->outside($companyId, $byEmployee);
+            if ($outside !== []) {
+                $codes = Employee::query()->where('company_id', $companyId)->whereIn('id', $employeeIds)->pluck('employee_code', 'id')->all();
+                throw ValidationException::withMessages(['entries' => EmploymentEligibility::message('These roster entries are outside employment:', $outside, $codes)]);
             }
             foreach ($dates as $date) {
                 $this->guard->assertNotFinalized($companyId, Carbon::createFromFormat('!Y-m-d', $date), Carbon::createFromFormat('!Y-m-d', $date), 'entries');
@@ -129,6 +142,11 @@ class RosterRegistry
 
         return DB::transaction(function () use ($companyId, $entryIds, $confirmImpact, $actorId): array {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            // ATT-FIX-03 (H8-F2): share-lock the employees first (the same order as saveDrafts, which
+            // locks employees before entries), so an employment episode change is either seen here
+            // or waits until publication commits.
+            $employeeIds = ShiftAssignmentCandidate::query()->where('company_id', $companyId)->where('candidate_kind', 'roster')->whereIn('id', $entryIds)->distinct()->orderBy('employee_id')->pluck('employee_id')->all();
+            Employee::query()->where('company_id', $companyId)->whereIn('id', $employeeIds)->orderBy('id')->sharedLock()->get(['id']);
             $entries = ShiftAssignmentCandidate::query()
                 ->where('company_id', $companyId)
                 ->where('candidate_kind', 'roster')
@@ -268,6 +286,10 @@ class RosterRegistry
             ->with('shift')
             ->get()
             ->groupBy('employee_id');
+        // ATT-FIX-03-F1 (D-H8-02): flag, read-only, entries on dates outside employment (for example a
+        // published entry after a later separation). Nothing is changed; attendance ignores those days.
+        $ranges = app(EmploymentEligibility::class)->ranges($companyId, $ids);
+        $outside = fn (ShiftAssignmentCandidate $entry): bool => ! isset($ranges[$entry->employee_id]) || ! EmploymentEligibility::covers($ranges[$entry->employee_id], $entry->roster_work_date->toDateString());
         $lock = RosterMonth::query()->where('company_id', $companyId)->whereDate('roster_month', $first->toDateString())->first();
         $all = ShiftAssignmentCandidate::query()
             ->where('company_id', $companyId)
@@ -290,7 +312,7 @@ class RosterRegistry
                     'department_id' => $employee->department_id,
                     'department_name' => $employee->department?->name,
                     'entries' => ($entries[$employee->id] ?? collect())->mapWithKeys(fn (ShiftAssignmentCandidate $entry): array => [
-                        $entry->roster_work_date->toDateString() => $this->entryRow($entry) + ['shift_name' => $entry->shift?->name],
+                        $entry->roster_work_date->toDateString() => $this->entryRow($entry) + ['shift_name' => $entry->shift?->name, 'outside_employment' => $outside($entry)],
                     ])->all(),
                     'assignments' => ($assignments[$employee->id] ?? collect())->map(fn (ShiftAssignmentCandidate $row): array => [
                         'id' => $row->id,
@@ -381,6 +403,16 @@ class RosterRegistry
         }
         if ($lockedMonths->has($date->format('Y-m'))) {
             return 'The roster month '.$date->format('Y-m').' is locked.';
+        }
+        // ATT-FIX-03 (H8-F2): employment may have changed since the draft was saved. The entry is not
+        // published and stays a draft for correction or discard; it is never removed here.
+        $outside = app(EmploymentEligibility::class)->outside($companyId, [$entry->employee_id => [$date->toDateString()]]);
+        if ($outside !== []) {
+            $who = (string) Employee::query()->where('company_id', $companyId)->whereKey($entry->employee_id)->value('employee_code').' '.$date->toDateString();
+
+            return $outside[0]['reason'] === 'no_employment_record'
+                ? $who.': the employee has no recorded employment period, so this entry is not published and stays a draft.'
+                : $who.': the date is outside employment (joining to last working date), so this entry is not published and stays a draft.';
         }
         try {
             $this->guard->assertNotFinalized($companyId, $date, $date);

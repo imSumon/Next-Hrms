@@ -20,6 +20,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(RequireUatDatabase::class);
         // M4-B4H-05E: the HR decision file is hashed byte-for-byte (SHA-256); only this field is never trimmed.
         $middleware->trimStrings(except: ['artifact']);
+        // M1-COMMON-ACCESS (D-LOCAL-01): the local HTTPS entry (Apache, Require local) forwards to the
+        // loopback frontend. Only the guarded UAT launcher sets this flag; then only X-Forwarded-Proto
+        // from 127.0.0.1 is trusted, so redirects stay on https. Off everywhere else, including production.
+        if (getenv('HRMS_TRUST_LOOPBACK_PROXY') === '1') {
+            $middleware->trustProxies(at: ['127.0.0.1'], headers: Request::HEADER_X_FORWARDED_PROTO);
+        }
         $middleware->redirectGuestsTo(function (Request $request) {
             if ($request->is('api/*')) {
                 return null;

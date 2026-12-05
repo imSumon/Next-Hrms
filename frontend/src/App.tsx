@@ -1,6 +1,14 @@
+import { RealSessionHROperationsDashboardPage } from './pages/RealSessionHROperationsDashboardPage';
+import { PersistentSessionLayout } from './components/PersistentSessionLayout';
+import { PlatformCompaniesPage } from './pages/PlatformCompaniesPage';
+import { PlatformDashboardPage } from './pages/PlatformDashboardPage';
+import { PlatformAdministratorsPage } from './pages/PlatformAdministratorsPage';
+import { PlatformAuditPage } from './pages/PlatformAuditPage';
+import { PlatformCompanyAccessPage } from './pages/PlatformCompanyAccessPage';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { CompanyHistory } from './components/CompanyHistory';
+import { SessionAccessGuard } from './components/SessionAccessGuard';
 import { RequirePreview } from './components/RequirePreview';
 import { BranchCreatePage } from './pages/BranchCreatePage';
 import { BranchDetailsPage } from './pages/BranchDetailsPage';
@@ -22,6 +30,8 @@ import { PreviewMissingPage } from './pages/PreviewMissingPage';
 import { RealSessionAttendanceDashboardPage } from './pages/RealSessionAttendanceDashboardPage';
 import { RealSessionAttendancePage } from './pages/RealSessionAttendancePage';
 import { RealSessionAttendancePeriodsPage } from './pages/RealSessionAttendancePeriodsPage';
+import { RealSessionCorrectionApprovalsPage } from './pages/RealSessionCorrectionApprovalsPage';
+import { RealSessionMissingPunchApprovalsPage } from './pages/RealSessionMissingPunchApprovalsPage';
 import { RealSessionDirectoryPage } from './pages/RealSessionDirectoryPage';
 import { RealSessionInitialDepartmentApprovalsPage } from './pages/RealSessionInitialDepartmentApprovalsPage';
 import { RealSessionLeavePositionsPage } from './pages/RealSessionLeavePositionsPage';
@@ -29,6 +39,7 @@ import { RealSessionLeaveTypesPage } from './pages/RealSessionLeaveTypesPage';
 import { RealSessionDesignationsPage, RealSessionDepartmentsPage } from './pages/RealSessionMasterPage';
 import { RealSessionProfilePage } from './pages/RealSessionProfilePage';
 import { RealSessionPunchIdentitiesPage } from './pages/RealSessionPunchIdentitiesPage';
+import { SessionLandingPage } from './pages/SessionLandingPage';
 import { SignInPage } from './pages/SignInPage';
 import { AdminShell } from './shells/AdminShell';
 import { EssShell } from './shells/EssShell';
@@ -49,26 +60,40 @@ const RealSessionSalaryAssignmentStatusPage = lazy(() => import('./pages/RealSes
 const RealSessionPayrollPolicyPage = lazy(() => import('./pages/RealSessionPayrollPolicyPage').then((module) => ({ default: module.RealSessionPayrollPolicyPage })));
 
 function ShiftRosterRoute({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<p className="px-4 py-8 text-stone-600">Loading shift and roster.</p>}>{children}</Suspense>;
+  return <Suspense fallback={<p className="px-4 py-8 text-stone-600">Loading…</p>}>{children}</Suspense>;
 }
 
 export function App() {
   return (
     <>
       <CompanyHistory />
+      <SessionAccessGuard>
       <Routes>
       <Route path="/" element={<LandingPage />} />
+      {/* UX-NAV-01A: sign-in and company selection land here; it opens the first permitted workspace. */}
+      {/* M3-B: platform workspace (no company context; access re-checked by PlatformShell and the API). */}
+      <Route path="/platform" element={<PlatformDashboardPage />} />
+      <Route path="/platform/companies" element={<PlatformCompaniesPage />} />
+      <Route path="/platform/companies/:companyId/access" element={<PlatformCompanyAccessPage />} />
+      <Route path="/platform/administrators" element={<PlatformAdministratorsPage />} />
+      <Route path="/platform/audit" element={<PlatformAuditPage />} />
+      <Route path="/session" element={<SessionLandingPage />} />
+      <Route path="/session/dashboard" element={<RealSessionHROperationsDashboardPage />} />
       <Route path="/session/employees" element={<RealSessionDirectoryPage />} />
       <Route path="/session/employees/:employeeId" element={<RealSessionProfilePage />} />
-      <Route path="/session/departments" element={<RealSessionDepartmentsPage />} />
-      <Route path="/session/departments/:recordId" element={<RealSessionDepartmentsPage />} />
-      <Route path="/session/designations" element={<RealSessionDesignationsPage />} />
-      <Route path="/session/designations/:recordId" element={<RealSessionDesignationsPage />} />
+      <Route element={<PersistentSessionLayout />}>
+        <Route path="/session/departments" element={<RealSessionDepartmentsPage />} />
+        <Route path="/session/departments/:recordId" element={<RealSessionDepartmentsPage />} />
+        <Route path="/session/designations" element={<RealSessionDesignationsPage />} />
+        <Route path="/session/designations/:recordId" element={<RealSessionDesignationsPage />} />
+        <Route path="/session/attendance/dashboard" element={<RealSessionAttendanceDashboardPage />} />
+      </Route>
       <Route path="/session/leave-types" element={<RealSessionLeaveTypesPage />} />
       <Route path="/session/leave-types/:recordId" element={<RealSessionLeaveTypesPage />} />
       <Route path="/session/attendance" element={<RealSessionAttendancePage />} />
       <Route path="/session/attendance/periods" element={<RealSessionAttendancePeriodsPage />} />
-      <Route path="/session/attendance/dashboard" element={<RealSessionAttendanceDashboardPage />} />
+      <Route path="/session/attendance/correction-approvals" element={<RealSessionCorrectionApprovalsPage />} />
+      <Route path="/session/attendance/missing-punch-approvals" element={<RealSessionMissingPunchApprovalsPage />} />
       <Route path="/session/attendance/identities" element={<RealSessionPunchIdentitiesPage />} />
       <Route path="/session/attendance/setup" element={<ShiftRosterRoute><RealSessionAttendanceSetupPage /></ShiftRosterRoute>} />
       <Route path="/session/shift-roster/assignments" element={<ShiftRosterRoute><RealSessionShiftAssignmentPage /></ShiftRosterRoute>} />
@@ -129,6 +154,7 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+      </SessionAccessGuard>
     </>
   );
 }

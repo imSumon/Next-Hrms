@@ -12,7 +12,7 @@ const outcomeTags: Record<BatchDay['outcome'], { color: string; label: string }>
 
 export function RealSessionAttendanceBatchPage() {
   return (
-    <ShiftRosterLayout title="Attendance Processing">
+    <ShiftRosterLayout title="Attendance Processing" info="Calculate attendance for scheduled employee-days that have no result yet. Days come from each employee's shift assignment, published roster and the company calendar. Existing results are never changed; use Attendance Recalculation for those. Finalized periods are never processed. Nothing is written until you confirm with a reason.">
       <BatchWorkspace />
     </ShiftRosterLayout>
   );
@@ -112,12 +112,6 @@ function BatchWorkspace() {
 
   return (
     <Space direction="vertical" size="large" className="w-full">
-      <Alert
-        type="info"
-        showIcon
-        message="Calculate attendance for scheduled employee-days that have no result yet."
-        description="Days come from each employee's shift assignment, published roster and the company calendar. Existing results are never changed; use Attendance Recalculation for those. Finalized periods are never processed. Nothing is written until you confirm with a reason."
-      />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <Card>
         <Space wrap size="large" align="end">

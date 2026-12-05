@@ -101,7 +101,7 @@ class AttendanceDashboardTest extends EmployeeDatabaseTestCase
         $this->get('/employees')->assertOk()->assertSee('href="/session/attendance/dashboard"', false);
 
         $plain = Company::query()->create(['company_name' => 'Harbor Dashboard Menu Plain', 'status' => 'Active']);
-        $this->signInFor($plain, false);
+        $this->signInAsDirectoryViewer($plain);
         $this->get('/employees')->assertOk()->assertDontSee('href="/session/attendance/dashboard"', false);
 
         $app = (string) file_get_contents(base_path('frontend/src/App.tsx'));
@@ -151,7 +151,7 @@ class AttendanceDashboardTest extends EmployeeDatabaseTestCase
         ]);
         $employees = [];
         foreach (['DSH-1', 'DSH-2', 'DSH-3', 'DSH-4', 'DSH-5'] as $code) {
-            $employees[$code] = Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]);
+            $employees[$code] = $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]));
             ShiftAssignmentCandidate::query()->create([
                 'company_id' => $company->id,
                 'employee_id' => $employees[$code]->id,

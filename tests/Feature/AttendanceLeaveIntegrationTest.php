@@ -778,7 +778,7 @@ class AttendanceLeaveIntegrationTest extends EmployeeDatabaseTestCase
         $correction = $this->postJson('/api/attendance/corrections', ['employee_id' => $f['employee']->id, 'work_date' => $date, 'status_code' => $status, 'reason' => 'Synthetic correction'])->assertCreated()->json('id');
         $requester = auth()->user();
         $checker = $this->member($f['company']);
-        PunchRecordingWriter::query()->insert(['user_id' => $checker->id, 'company_id' => $f['company']->id, 'authorized_at' => now()]);
+        $this->grantCorrectionDecision($f['company'], $checker);
         $this->actAs($checker, $f['company']);
         $this->postJson('/api/attendance/corrections/'.$correction.'/decision', ['decision' => 'approved'])->assertOk();
         $this->actAs($requester, $f['company']);

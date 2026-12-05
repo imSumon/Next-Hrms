@@ -82,6 +82,74 @@ class RosterPunchWindowTest extends EmployeeDatabaseTestCase
             ->assertJsonPath('shifts.0.versions.0.punch_after_end_minutes', 300);
     }
 
+    /**
+     * GAP-P1-PW-01: verified legacy windows (07:30/07:00/06:00 to 05:50-05:55 next
+     * morning) are stored without truncation; a single margin of 1440 and a total
+     * window of 24 hours stay refused by both the API and the database.
+     */
+    public function test_legacy_margins_up_to_1439_minutes_are_accepted_and_the_24_hour_total_still_refused(): void
+    {
+        $this->company('Synthetic Window Legacy');
+        $shiftId = $this->postJson('/api/attendance/setup/shifts', ['name' => 'Legacy'])->assertCreated()->json('shifts.0.id');
+        $versions = '/api/attendance/setup/shifts/'.$shiftId.'/versions';
+
+        $this->postJson($versions, $this->version('08:00', '17:00', false, 120, 1440))->assertUnprocessable()->assertJsonValidationErrors(['punch_after_end_minutes']);
+        $this->postJson($versions, $this->version('08:00', '17:00', false, 120, 780))->assertUnprocessable()->assertJsonValidationErrors(['punch_before_start_minutes']);
+        $this->postJson($versions, $this->version('08:00', '17:00', false, 120, 770))->assertCreated()
+            ->assertJsonPath('shifts.0.versions.0.punch_after_end_minutes', 770);
+        foreach ([['09:00', '17:30', 90, 745], ['08:00', '17:00', 60, 775]] as $i => [$start, $end, $before, $after]) {
+            $other = collect($this->postJson('/api/attendance/setup/shifts', ['name' => 'Legacy '.$i])->assertCreated()->json('shifts'))->firstWhere('name', 'Legacy '.$i)['id'];
+            $this->postJson('/api/attendance/setup/shifts/'.$other.'/versions', $this->version($start, $end, false, $before, $after))->assertCreated();
+        }
+
+        $row = ShiftVersion::query()->where('shift_id', $shiftId)->firstOrFail();
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::transaction(fn () => DB::table('shift_versions')->where('id', $row->id)->update(['punch_before_start_minutes' => 0, 'punch_after_end_minutes' => 1440]));
+    }
+
+    /**
+     * GAP-P1-PW-01 with the approved shift-start attribution: a 05:40 punch on the
+     * next morning counts for the previous date (window 06:00 -> 05:50 +1), and
+     * the next date, whose window opens at 06:00, does not see it.
+     */
+    public function test_a_next_morning_punch_inside_a_long_window_counts_for_the_shift_start_date(): void
+    {
+        $company = $this->company('Synthetic Window Next Morning');
+        $employee = $this->employee($company, 'NX-1');
+        $general = $this->shiftViaApi('General 8-17 legacy', '08:00', '17:00', false, 120, 770);
+        $this->assign($company, $employee, $general);
+        $in = $this->punch($company, $employee, '2026-09-02T07:50:00+06:00');
+        $out = $this->punch($company, $employee, '2026-09-03T05:40:00+06:00');
+        $nextIn = $this->punch($company, $employee, '2026-09-03T07:55:00+06:00');
+        $nextOut = $this->punch($company, $employee, '2026-09-03T17:10:00+06:00');
+
+        $first = $this->calculate($employee, '2026-09-02');
+        $second = $this->calculate($employee, '2026-09-03');
+
+        $this->assertSame([$in->id, $out->id, false], [$first['selected_in_event_id'], $first['selected_out_event_id'], $first['incomplete']]);
+        $this->assertSame([$nextIn->id, $nextOut->id], [$second['selected_in_event_id'], $second['selected_out_event_id']]);
+    }
+
+    /**
+     * GAP-P1-PW-01: a long after-window that meets an earlier-opening rostered shift
+     * on the next date is still refused for both dates, never guessed.
+     */
+    public function test_a_long_after_window_shared_with_the_next_dates_early_shift_is_refused_for_both_dates(): void
+    {
+        $company = $this->hybridCompany('Synthetic Window Long Shared');
+        $employee = $this->employee($company, 'LS-1');
+        $general = $this->shiftViaApi('General 8-17 long', '08:00', '17:00', false, 120, 770);
+        $early = $this->shiftViaApi('Early 05-13', '05:00', '13:00', false, 60, 60);
+        $this->assign($company, $employee, $general);
+        $this->rosterShift($company, $employee, $early, '2026-09-03');
+        $this->punch($company, $employee, '2026-09-02T07:58:00+06:00');
+        $this->punch($company, $employee, '2026-09-03T04:30:00+06:00');
+        $this->punch($company, $employee, '2026-09-03T13:05:00+06:00');
+
+        $this->assertStringContainsString('2026-09-03 04:30:00', $this->refused($employee, '2026-09-02'));
+        $this->assertStringContainsString('2026-09-03 04:30:00', $this->refused($employee, '2026-09-03'));
+    }
+
     public function test_a_punch_inside_two_adjacent_windows_is_refused_instead_of_guessed(): void
     {
         $company = $this->company('Synthetic Window Ambiguous');
@@ -465,6 +533,6 @@ class RosterPunchWindowTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-'.$code, 'display_name' => 'Synthetic '.$code]));
     }
 }

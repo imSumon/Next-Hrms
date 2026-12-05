@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
 import { emptyDirectoryMessage } from '../lib/directory';
 import {
   directoryMessages,
@@ -38,12 +37,6 @@ export function RealSessionDirectoryPage() {
   const [result, setResult] = useState<DirectoryResult>({ status: 'unauthenticated' });
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
-  const logout = useSessionLogout();
-  const fetchAbort = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    document.title = 'Laravel session directory — Universal HRMS';
-  }, []);
 
   useEffect(() => {
     setDraft(rawQuery);
@@ -51,7 +44,6 @@ export function RealSessionDirectoryPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchAbort.current = controller;
     setLoading(true);
     setResult({ status: 'unauthenticated' });
     fetchEmployeeDirectory(rawQuery, page, controller.signal).then((next) => {
@@ -64,37 +56,10 @@ export function RealSessionDirectoryPage() {
     return () => controller.abort();
   }, [page, rawQuery, reloadKey]);
 
-  useEffect(() => {
-    if (logout.state === 'signed_out') {
-      fetchAbort.current?.abort();
-    }
-  }, [logout.state]);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
-
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Session directory">
-            <Link className="font-semibold text-indigo-700" to="/">
-              Back to preview
-            </Link>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8">
-        <SessionLogoutError logout={logout} />
-        <p className="text-sm text-stone-500">Laravel session / Employees</p>
-        <h1 className="mt-1 text-2xl font-semibold text-stone-900">Employees</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-stone-600">
-          This directory reads the Laravel session. A demo persona is not a Laravel user, and this page does not choose a company.
-        </p>
+    <AppShell title={'Employee Directory'}>
+      <>
+        <p className="max-w-3xl text-sm leading-6 text-stone-600">Employees of the active company.</p>
 
         <form
           className="mt-5 rounded-xl border border-stone-200 bg-white p-4 shadow-sm"
@@ -128,8 +93,8 @@ export function RealSessionDirectoryPage() {
         <div className="mt-4">
           {loading ? <DirectoryStatus title="Reading the Laravel employee directory." role="status" /> : <DirectoryBody result={result} rawQuery={rawQuery} onRetry={() => setReloadKey((value) => value + 1)} />}
         </div>
-      </main>
-    </div>
+      </>
+    </AppShell>
   );
 }
 

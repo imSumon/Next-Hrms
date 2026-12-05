@@ -7,7 +7,7 @@ import { resultMessage } from '../lib/rosterApi';
 
 export function RealSessionLeaveApprovalsPage() {
   return (
-    <LeaveLayout title="Leave Approvals">
+    <LeaveLayout title="Leave Approvals" info="Approval queue of the active company: only its applications are shown. You cannot approve an application you submitted or your own leave, and level 2 must be a different approver from level 1.">
       {(access) => (access.approver_levels.length > 0 ? <ApprovalWorkspace access={access} /> : <Alert type="warning" showIcon message="You hold no leave approver grant in this company." />)}
     </LeaveLayout>
   );
@@ -72,7 +72,6 @@ function ApprovalWorkspace({ access }: { access: LeaveAccess }) {
 
   return (
     <Space direction="vertical" size="large" className="w-full">
-      <Alert type="info" showIcon message={`Approval queue for ${access.company_name}`} description="Only applications of the active company are shown. You cannot approve an application you submitted or your own leave, and level 2 must be a different approver from level 1." />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <Card
         title="Pending applications"

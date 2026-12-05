@@ -24,7 +24,7 @@ type Outcome = RosterResult<{ impact: ImpactRow[] }>;
 
 export function RealSessionCompanyCalendarPage() {
   return (
-    <ShiftRosterLayout title="Company Calendar">
+    <ShiftRosterLayout title="Company Calendar" info="Company holidays and weekly offs apply company-wide to the active company. A published roster entry always wins over the calendar, and a working-day exception overrides holidays and weekly offs. Finalized periods cannot be changed. Changes over calculated days need confirmation and are not recalculated automatically.">
       <CalendarWorkspace />
     </ShiftRosterLayout>
   );
@@ -105,12 +105,6 @@ function CalendarWorkspace() {
 
   return (
     <Space direction="vertical" size="large" className="w-full">
-      <Alert
-        type="info"
-        showIcon
-        message={`Active company: ${calendar.company_name}`}
-        description="Company holidays and weekly offs apply company-wide. A published roster entry always wins over the calendar, and a working-day exception overrides holidays and weekly offs. Finalized periods cannot be changed. Changes over calculated days need confirmation and are not recalculated automatically."
-      />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <Card size="small" title="Status codes used for non-working days">
         <Descriptions size="small" column={{ xs: 1, md: 2 }}>

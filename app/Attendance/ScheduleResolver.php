@@ -27,7 +27,10 @@ class ScheduleResolver
      * then the assignment. A calendar non-working day is accepted in strict
      * roster mode. The calendar is skipped for the legacy roster-window mode.
      *
-     * @return array{version: ShiftVersion, off: bool, day_kind: string, source: string, candidate: ShiftAssignmentCandidate}
+     * overridden_calendar_day_kind (D-P1-B) is set only when a published roster
+     * entry wins on a calendar holiday or weekly off.
+     *
+     * @return array{version: ShiftVersion, off: bool, day_kind: string, source: string, candidate: ShiftAssignmentCandidate, overridden_calendar_day_kind?: ?string}
      */
     public function resolve(string $companyId, string $employeeId, Carbon $date, AttendancePolicy $policy, bool $useCalendar = true): array
     {
@@ -50,14 +53,30 @@ class ScheduleResolver
     {
         $roster = in_array($policy->shift_winner, ['roster', 'hybrid'], true) ? $this->rosterEntry($companyId, $employeeId, $date) : null;
         if ($roster !== null) {
+            // D-P1-B: the roster decides the work schedule, but a holiday or weekly
+            // off it overrides stays recorded, so its entitlement is never silently lost.
+            $calendarKind = $useCalendar ? app(CompanyCalendarRegistry::class)->classifyForEmployee($companyId, $employeeId, $date)['day_kind'] : 'working';
+            $overridden = in_array($calendarKind, ['holiday', 'weekly_off'], true) ? $calendarKind : null;
+            // D-P1-B (PO 2026-12-05): on a company holiday the published roster still sets the
+            // schedule and punch window, but the day stays classified as a holiday, so worked
+            // holidays use the holiday-worked code and count as holiday work in payroll, and an
+            // unattended rostered holiday is not an absence. Weekly offs stay roster-governed.
+            if ($calendarKind === 'holiday') {
+                $version = $roster->roster_entry_kind === 'off'
+                    ? $this->referenceVersion($companyId, $employeeId, $date, 'This roster day off has no assigned shift to reference. Assign a shift for this date.')
+                    : $this->version($companyId, (string) $roster->shift_id, $date);
+
+                return ['version' => $version, 'off' => true, 'day_kind' => 'holiday', 'source' => 'roster', 'candidate' => $roster, 'overridden_calendar_day_kind' => 'holiday'];
+            }
             if ($roster->roster_entry_kind === 'off') {
-                return ['version' => $this->referenceVersion($companyId, $employeeId, $date, 'This roster day off has no assigned shift to reference. Assign a shift for this date.'), 'off' => true, 'day_kind' => 'roster_off', 'source' => 'roster', 'candidate' => $roster];
+                return ['version' => $this->referenceVersion($companyId, $employeeId, $date, 'This roster day off has no assigned shift to reference. Assign a shift for this date.'), 'off' => true, 'day_kind' => 'roster_off', 'source' => 'roster', 'candidate' => $roster, 'overridden_calendar_day_kind' => $overridden];
             }
 
-            return ['version' => $this->version($companyId, (string) $roster->shift_id, $date), 'off' => false, 'day_kind' => 'working', 'source' => 'roster', 'candidate' => $roster];
+            return ['version' => $this->version($companyId, (string) $roster->shift_id, $date), 'off' => false, 'day_kind' => 'working', 'source' => 'roster', 'candidate' => $roster, 'overridden_calendar_day_kind' => $overridden];
         }
 
-        $calendar = $useCalendar ? app(CompanyCalendarRegistry::class)->classify($companyId, $date) : ['day_kind' => 'working'];
+        // GAP-P1-WO-01: calendar day, then the employee weekly-off assignment, then the company rules.
+        $calendar = $useCalendar ? app(CompanyCalendarRegistry::class)->classifyForEmployee($companyId, $employeeId, $date) : ['day_kind' => 'working'];
         if ($calendar['day_kind'] !== 'working') {
             $assignment = $this->assignment($companyId, $employeeId, $date);
             if ($assignment === null) {

@@ -1,44 +1,22 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { RealSessionLinks } from '../components/RealSessionLinks';
-import { SessionLogoutButton, SessionLogoutError, SignedOutScreen, useSessionLogout } from '../components/SessionLogout';
+import { AppShell } from '../components/AppShell';
+import { DeviceSyncPanel } from '../components/DeviceSyncPanel';
 import {
   attendanceMessages,
   fetchAttendanceDashboard,
-  fetchDeviceLogPreview,
   type AttendanceDashboard,
   type AttendanceReadResult,
-  type DeviceLogPreview,
 } from '../lib/attendanceWorkflowApi';
 
 export function RealSessionAttendanceDashboardPage() {
-  const logout = useSessionLogout();
-
-  useEffect(() => {
-    document.title = 'Attendance dashboard — Universal HRMS';
-  }, []);
-
-  if (logout.state === 'signed_out') {
-    return <SignedOutScreen />;
-  }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <p className="text-lg font-semibold text-[#111827]">Universal HRMS</p>
-          <p className="rounded-full bg-stone-900 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-white">Laravel session</p>
-          <RealSessionLinks label="Attendance dashboard navigation">
-            <a className="font-semibold text-indigo-700" href="/company">Company</a>
-            <SessionLogoutButton logout={logout} />
-          </RealSessionLinks>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8">
-        <SessionLogoutError logout={logout} />
+    <AppShell title={'Attendance Dashboard'}>
+      <div className="space-y-8">
         <DashboardWorkspace />
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
 
@@ -97,11 +75,11 @@ function DashboardWorkspace() {
         <ConfiguredDashboard dashboard={dashboard} />
       ) : (
         <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm" aria-label="Attendance not configured">
-          <h1 className="text-xl font-semibold">This company has no attendance policy.</h1>
+          <h2 className="text-xl font-semibold">This company has no attendance policy.</h2>
           <p className="mt-2 text-sm text-stone-600">Day figures need a policy timezone, shifts and an assignment rule. Nothing is calculated until they exist.</p>
         </section>
       )}
-      <SourcePanel key={dashboard.work_date ?? ''} dashboard={dashboard} />
+      <DeviceSyncPanel dashboardSource={dashboard.source} />
       <IngestionPanel dashboard={dashboard} />
     </div>
   );
@@ -183,78 +161,6 @@ function ConfiguredDashboard({ dashboard }: { dashboard: AttendanceDashboard }) 
   );
 }
 
-function SourcePanel({ dashboard }: { dashboard: AttendanceDashboard }) {
-  const source = dashboard.source;
-  const [preview, setPreview] = useState<AttendanceReadResult<DeviceLogPreview> | null>(null);
-  const date = dashboard.work_date;
-
-  async function onPreview() {
-    if (!date) {
-      return;
-    }
-    setPreview(await fetchDeviceLogPreview(date, date));
-  }
-
-  return (
-    <section className="rounded-xl border border-stone-200 bg-white px-4 py-4 shadow-sm" aria-label="Device log source">
-      <h2 className="text-lg font-semibold">Device log source</h2>
-      <p className="mt-1 text-sm text-stone-600">
-        Legacy shared table <code>{source.table}</code>, read only. It has no company column, so a card counts for this company only through a punch identity this company holds. Nothing is imported from this screen.
-      </p>
-      {source.status === 'not_configured' || !source.configured ? (
-        <p className="mt-2 text-sm">No source connection is configured. Unmapped identities and import exceptions cannot be listed until one is.</p>
-      ) : null}
-      <p className="mt-2 text-sm"><Link className="font-semibold text-indigo-700" to="/session/attendance/identities">Register or review card identities</Link></p>
-      {source.status === 'unavailable' || source.status === 'refused' ? <p className="mt-2 text-sm" role="alert">{source.message}</p> : null}
-      {source.status === 'read' && source.counts ? (
-        <dl className="mt-3 grid gap-2 text-sm md:grid-cols-4">
-          {Object.entries(source.counts).map(([outcome, count]) => (
-            <div key={outcome}><dt className="text-stone-500">{outcome.replace('_', ' ')}</dt><dd className="font-semibold">{count}</dd></div>
-          ))}
-        </dl>
-      ) : null}
-      {source.configured && date ? (
-        <button className="mt-3 rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold" type="button" onClick={() => void onPreview()}>Preview source rows for {date}</button>
-      ) : null}
-      {preview?.status === 'ok' ? <PreviewTable preview={preview.body} /> : null}
-      {preview && preview.status !== 'ok' && preview.status !== 'aborted' ? <p className="mt-3 text-sm" role="alert">{preview.status === 'unauthenticated' ? attendanceMessages.unauthenticated : preview.message}</p> : null}
-    </section>
-  );
-}
-
-function PreviewTable({ preview }: { preview: DeviceLogPreview }) {
-  return (
-    <div className="mt-4 space-y-2 text-sm">
-      <p>{preview.time_basis} {preview.row_count} rows{preview.truncated ? `, truncated at ${preview.max_rows}` : ''}. Writes are disabled.</p>
-      <ul className="list-disc pl-5 text-stone-600" aria-label="Decisions blocking import">
-        {preview.blocking_decisions.map((decision) => <li key={decision}>{decision}</li>)}
-      </ul>
-      <table className="w-full border-collapse text-left">
-        <thead>
-          <tr className="border-b border-stone-200 text-stone-500">
-            <th className="px-2 py-2 font-semibold" scope="col">Source row</th>
-            <th className="px-2 py-2 font-semibold" scope="col">Source time</th>
-            <th className="px-2 py-2 font-semibold" scope="col">Card</th>
-            <th className="px-2 py-2 font-semibold" scope="col">Employee</th>
-            <th className="px-2 py-2 font-semibold" scope="col">Outcome</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(preview.rows ?? []).map((row) => (
-            <tr key={row.source_event_id} className="border-b border-stone-100">
-              <td className="px-2 py-2">{row.source_event_id}</td>
-              <td className="px-2 py-2">{row.source_wall_time ?? '—'}</td>
-              <td className="px-2 py-2">{row.identity_value ?? '—'}</td>
-              <td className="px-2 py-2">{row.employee_code ?? '—'}</td>
-              <td className="px-2 py-2">{row.outcome}{row.message ? ` — ${row.message}` : ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function IngestionPanel({ dashboard }: { dashboard: AttendanceDashboard }) {
   return (
     <section className="rounded-xl border border-stone-200 bg-white px-4 py-4 shadow-sm" aria-label="Recorded punch sources">
@@ -294,7 +200,7 @@ function Blocked({ result }: { result: { status: string; message?: string } }) {
   if (result.status === 'unauthenticated') {
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-        <h1 className="text-xl font-semibold">{attendanceMessages.unauthenticated}</h1>
+        <h2 className="text-xl font-semibold">{attendanceMessages.unauthenticated}</h2>
         <p className="mt-3"><a className="font-semibold text-indigo-700" href="/login">Open Laravel login</a></p>
       </section>
     );
@@ -302,14 +208,14 @@ function Blocked({ result }: { result: { status: string; message?: string } }) {
   if (result.status === 'forbidden' && result.message === 'An active company must be selected.') {
     return (
       <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-        <h1 className="text-xl font-semibold">An active company must be selected.</h1>
+        <h2 className="text-xl font-semibold">An active company must be selected.</h2>
         <p className="mt-3"><a className="font-semibold text-indigo-700" href="/company">Choose a company</a></p>
       </section>
     );
   }
   return (
     <section className="rounded-xl border border-stone-200 bg-white px-4 py-6 shadow-sm">
-      <h1 className="text-xl font-semibold">{result.message ?? attendanceMessages.error}</h1>
+      <h2 className="text-xl font-semibold">{result.message ?? attendanceMessages.error}</h2>
     </section>
   );
 }

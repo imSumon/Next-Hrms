@@ -208,7 +208,7 @@ class AttendancePeriodAuthorizationTest extends EmployeeDatabaseTestCase
             'incomplete_status_code' => 'A',
             'correction_fields' => '',
         ]);
-        $employee = Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-GRANT-1', 'display_name' => 'Synthetic Grant']);
+        $employee = $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => 'SYN-GRANT-1', 'display_name' => 'Synthetic Grant']));
         $shift = Shift::query()->create(['company_id' => $company->id, 'name' => 'Day', 'source_system' => 'synthetic_attendance_test']);
         ShiftVersion::query()->create([
             'company_id' => $company->id,

@@ -7,7 +7,7 @@
     --card: #ffffff;
     --accent: #1d4ed8;
     --danger: #9f1239;
-    --ok: #166534;
+    10|    --ok: #166534;
 }
 
 * { box-sizing: border-box; }
@@ -17,7 +17,7 @@ body {
     font-family: "Segoe UI", sans-serif;
     color: var(--ink);
     background: var(--paper);
-    line-height: 1.45;
+    20|    line-height: 1.45;
 }
 
 a { color: var(--accent); }
@@ -27,7 +27,7 @@ a { color: var(--accent); }
     margin: 0 auto;
 }
 
-header.site {
+    30|header.site {
     background: #1c1917;
     color: #fafaf9;
 }
@@ -37,7 +37,7 @@ header.site a { color: #fafaf9; text-decoration: none; }
 header.site .wrap {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    40|    align-items: center;
     gap: 1rem;
     padding: 0.85rem 0;
 }
@@ -47,7 +47,7 @@ header.site nav { display: flex; gap: 1rem; }
 main { padding: 1.5rem 0 3rem; }
 
 h1 { font-size: 1.6rem; margin: 0 0 0.35rem; }
-
+    50|
 .muted { color: var(--muted); }
 
 .card {
@@ -57,7 +57,7 @@ h1 { font-size: 1.6rem; margin: 0 0 0.35rem; }
     padding: 1rem;
     margin-top: 1rem;
 }
-
+    60|
 .toolbar, .row-actions {
     display: flex;
     flex-wrap: wrap;
@@ -67,7 +67,7 @@ h1 { font-size: 1.6rem; margin: 0 0 0.35rem; }
 }
 
 label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
-
+    70|
 input, select {
     width: 100%;
     padding: 0.45rem 0.55rem;
@@ -77,7 +77,7 @@ input, select {
     background: white;
 }
 
-.grid {
+    80|.grid {
     display: grid;
     grid-template-columns: 1fr;
     gap: 0.9rem;
@@ -87,7 +87,7 @@ input, select {
     .grid.two { grid-template-columns: 1fr 1fr; }
 }
 
-header.site select { width: auto; color: #1c1917; }
+    90|header.site select { width: auto; color: #1c1917; }
 header.site form { margin: 0; }
 header.site button { background: transparent; color: #fafaf9; padding: 0; }
 .visually-hidden {
@@ -97,7 +97,7 @@ header.site button { background: transparent; color: #fafaf9; padding: 0; }
     overflow: hidden;
     clip: rect(0 0 0 0);
 }
-
+   100|
 button, .button {
     display: inline-block;
     border: 0;
@@ -107,7 +107,7 @@ button, .button {
     padding: 0.5rem 0.8rem;
     text-decoration: none;
     font: inherit;
-    cursor: pointer;
+   110|    cursor: pointer;
 }
 
 .button.secondary { background: #44403c; }
@@ -117,7 +117,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td {
     text-align: left;
     padding: 0.55rem 0.4rem;
-    border-bottom: 1px solid var(--line);
+   120|    border-bottom: 1px solid var(--line);
     vertical-align: top;
 }
 
@@ -127,7 +127,7 @@ th, td {
     border-radius: 6px;
     padding: 0.75rem 0.9rem;
 }
-
+   130|
 .errors { background: #fff1f2; color: var(--danger); }
 
 .note { background: #f5f5f4; color: var(--muted); }
@@ -137,7 +137,7 @@ th, td {
 .field-error { color: var(--danger); font-size: 0.92rem; margin: 0.25rem 0 0; }
 
 dl { margin: 0; }
-dt { font-weight: 600; margin-top: 0.6rem; }
+   140|dt { font-weight: 600; margin-top: 0.6rem; }
 dd { margin: 0.15rem 0 0; }
 
 .empty { padding: 1.5rem 0; }
@@ -147,8 +147,7 @@ dd { margin: 0.15rem 0 0; }
     flex-wrap: wrap;
     gap: 0.75rem 1rem;
     align-items: center;
-    justify-content: space-between;
-    margin-top: 0.85rem;
+   150|    justify-content: space-between;
 }
 
 .pagination-links {
@@ -157,7 +156,7 @@ dd { margin: 0.15rem 0 0; }
     gap: 0.35rem;
     align-items: center;
 }
-
+   160|
 .pagination-links a,
 .pagination-links span {
     display: inline-block;
@@ -167,7 +166,7 @@ dd { margin: 0.15rem 0 0; }
     border-radius: 6px;
     text-align: center;
     text-decoration: none;
-}
+   170|}
 
 .pagination-links .current {
     background: var(--accent);
@@ -177,5 +176,222 @@ dd { margin: 0.15rem 0 0; }
 }
 
 .pagination-links .disabled {
-    color: var(--muted);
+   180|    color: var(--muted);
+}
+
+/* ===== NREE HRMS v0.10.0 Crystal Blue Login Panel ===== */
+
+/* Auth body: Crystal Blue gradient workspace background */
+.auth-body {
+    background: linear-gradient(180deg, #EEF3F9 0%, var(--paper) 55%) !important;
+    min-height: 100vh;
+}
+
+/* Auth page container */
+.auth-page {
+    width: min(980px, calc(100% - 2rem));
+    margin: 0 auto;
+    padding-top: clamp(1rem, 6vh, 4rem);
+}
+
+/* Auth shell: frosted Crystal Glass */
+.auth-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    background: #F5F9FD;
+    border: 1px solid #C6DAEE;
+    border-radius: 1rem;
+    box-shadow: 0 12px 32px rgba(23,62,109,0.10), inset 0 1px 0 rgba(255,255,255,0.8);
+    overflow: hidden;
+}
+
+/* Auth branding panel: Crystal Blue gradient with glass reflection */
+.auth-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 2rem 1.5rem;
+    background: linear-gradient(180deg, #E0EDF9 0%, #F5F9FD 60%, #F5F9FD 100%);
+    border-right: 1px solid #C6DAEE;
+    text-align: center;
+}
+.auth-product-logo { height: 9rem; width: auto; flex-shrink: 0; }
+.auth-product { margin: 0.5rem 0 0; font-size: 1.25rem; font-weight: 700; color: #173E6D; }
+.auth-release { margin: 0; font-size: 0.75rem; color: var(--muted); }
+
+/* Auth panel: frosted white surface with embossed depth */
+.auth-panel {
+    padding: 2rem 2rem 1.5rem; min-width: 0;
+    background: #F5F9FD;
+    box-shadow: 0 12px 32px rgba(23,62,109,0.08), inset 0 1px 0 rgba(255,255,255,0.8);
+}
+.auth-panel h1 { margin-top: 0; }
+.auth-panel .card { box-shadow: 0 12px 32px rgba(23,62,109,0.08), inset 0 1px 0 rgba(255,255,255,0.8); }
+
+/* Quick access tiles: Crystal Blue glass */
+.nree-quick-panel {
+    margin: 1rem 0 1.25rem;
+    padding: 1rem;
+    border: 1px solid #C6DAEE;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #F5F9FD, #E0EDF9);
+    box-shadow: 0 2px 8px rgba(23,62,109,0.08), inset 0 1px 0 rgba(255,255,255,0.8);
+}
+.nree-quick-panel h2 {
+    margin: 0 0 .35rem;
+    font-size: 1rem;
+    color: #173E6D;
+}
+.nree-quick-panel p {
+    margin: 0 0 .8rem;
+    font-size: .8rem;
+    color: #52677c;
+}
+.nree-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .5rem;
+}
+.nree-quick-grid form { margin: 0; min-width: 0; }
+.nree-quick-tile {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    width: 100%;
+    min-height: 112px;
+    padding: .7rem .3rem;
+    border: 1px solid #C6DAEE;
+    border-radius: 10px;
+    background: #fff;
+    color: #173E6D;
+    text-align: center;
+    white-space: normal;
+    font: inherit;
+}
+.nree-quick-tile svg { width: 25px; height: 25px; flex-shrink: 0; }
+.nree-quick-tile strong { font-size: .78rem; line-height: 1.25; }
+.nree-quick-tile small { font-size: .68rem; line-height: 1.3; color: #64788b; }
+.nree-quick-tile:disabled {
+    background: #F5F9FD;
+    color: #718096;
+    cursor: not-allowed;
+    opacity: 1;
+}
+.nree-quick-tile.nree-quick-hr {
+    background: #E8F2FF;
+    border-color: #9ABDE2;
+    color: #245E99;
+}
+.nree-quick-tile:not(:disabled):hover {
+    background: #D0E1F2;
+    border-color: #508CC2;
+    cursor: pointer;
+}
+.nree-quick-tile:focus-visible {
+    outline: 3px solid #508CC2;
+    outline-offset: 2px;
+}
+@media (max-width: 380px) {
+    .nree-quick-grid { grid-template-columns: 1fr; }
+    .nree-quick-tile { min-height: 84px; }
+}
+
+/* Auth form card */
+.auth-panel .card.grid {
+    background: #F5F9FD;
+    box-shadow: 0 12px 32px rgba(23,62,109,0.08), inset 0 1px 0 rgba(255,255,255,0.8);
+}
+
+/* Form label and input styling */
+.auth-panel .card.grid div {
+    margin-bottom: 0.75rem;
+}
+.auth-panel .card.grid label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+    color: #173E6D;
+}
+.auth-panel .card.grid input,
+.auth-panel .card.grid select {
+    width: 100%;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid #C6DAEE;
+    border-radius: 6px;
+    font: inherit;
+    background: white;
+}
+
+/* Submit button */
+.auth-panel .card.grid > div:last-child button {
+    display: inline-block;
+    border: 0;
+    border-radius: 6px;
+    background: #2879D1;
+    color: white;
+    padding: 0.5rem 0.8rem;
+    font: inherit;
+    cursor: pointer;
+}
+
+/* UAT demo panel */
+.uat-panel { border: 2px dashed #B45309; background: #FFFEBE; border-radius: 8px; padding: 1rem 1rem 1rem 1rem; }
+.uat-panel h2 { font-weight: 600; }
+.uat-panel .uat-badge {
+    display: inline-block;
+    background: #B45309;
+    color: #fff;
+    border-radius: 999px;
+    padding: 0.1rem 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+.uat-panel p { color: #52677c; }
+.uat-panel .note {
+    border-radius: 6px;
+    padding: 0.75rem 0.9rem;
+    margin: 0;
+}
+.uat-panel .grid.two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+}
+.uat-panel select {
+    width: 100%;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid #C6DAEE;
+    border-radius: 6px;
+    font: inherit;
+}
+.uat-panel button {
+    padding: 0.5rem 0.8rem;
+    background: #2879D1;
+    color: white;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+}
+/* CRYSTAL-UI-01 footer branding */
+.brand-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+    font-size: 12px;
+    color: #64748b;
+}
+.brand-footer .brand-corporate-logo {
+    width: 110px;
+    max-width: 110px;
+    height: auto;
+    object-fit: contain;
+    flex-shrink: 0;
 }

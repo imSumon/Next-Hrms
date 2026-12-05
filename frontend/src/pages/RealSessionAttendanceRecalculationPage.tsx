@@ -22,7 +22,7 @@ const outcomeTags: Record<RecalculationDay['outcome'], { color: string; label: s
 
 export function RealSessionAttendanceRecalculationPage() {
   return (
-    <ShiftRosterLayout title="Attendance Recalculation">
+    <ShiftRosterLayout title="Attendance Recalculation" info="Recalculate existing attendance results after shift, roster or calendar changes. Preview first; nothing changes until you confirm with a reason. Finalized periods, approved corrections and days with pending corrections or missing-punch requests are never recalculated. Raw punches and earlier result versions are kept.">
       <RecalculationWorkspace />
     </ShiftRosterLayout>
   );
@@ -124,12 +124,6 @@ function RecalculationWorkspace() {
 
   return (
     <Space direction="vertical" size="large" className="w-full">
-      <Alert
-        type="info"
-        showIcon
-        message="Recalculate existing attendance results after shift, roster or calendar changes."
-        description="Preview first; nothing changes until you confirm with a reason. Finalized periods, approved corrections and days with pending corrections or missing-punch requests are never recalculated. Raw punches and earlier result versions are kept."
-      />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <LeaveImpactPanel refreshKey={run?.operation_id ?? ''} />
       <Card>

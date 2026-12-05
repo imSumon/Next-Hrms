@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, DatePicker, Drawer, Form, Input, Modal, Radio, Select, Space, Table, Tabs, Tag } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { LeaveCancellationActions } from '../components/LeaveCancellationActions';
+import { CompactInfo } from '../components/CompactInfo';
 import { LeaveLayout } from '../components/LeaveLayout';
 import { AttendanceImpactNotice, LeaveRequestDetailView } from '../components/LeaveRequestDetailView';
 import {
@@ -36,13 +37,22 @@ export function RealSessionLeaveHrPage() {
   );
 }
 
+function SectionLabel({ text, info }: { text: string; info: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {text}
+      <CompactInfo label={`About ${text}`} title={text} placement="bottom">{info}</CompactInfo>
+    </span>
+  );
+}
+
 function HrWorkspace({ access }: { access: LeaveAccess }) {
   const hrReader = access.writer || access.confirmer || access.submitter;
   const tabs = [
-    ...(access.cancellation_reviewer ? [{ key: 'cancellations', label: 'Cancellation queue', children: <CancellationQueueTab /> }] : []),
-    ...(access.confirmer || access.writer ? [{ key: 'confirm', label: 'Balance confirmation', children: <ConfirmationTab canConfirm={access.confirmer} /> }] : []),
+    ...(access.cancellation_reviewer ? [{ key: 'cancellations', label: <SectionLabel text="Cancellation queue" info="Review cancellation requests for approved leave. You cannot decide a cancellation you requested or one for your own leave. Approval restores the days once; dates in a finalized attendance period cannot be cancelled; calculated attendance is flagged for review, not recalculated." />, children: <CancellationQueueTab /> }] : []),
+    ...(access.confirmer || access.writer ? [{ key: 'confirm', label: <SectionLabel text="Balance confirmation" info="Confirm opening balances recorded by HR. Only proposed positions with explicit dates can be confirmed. The confirmer must not be the person who recorded or last changed the position. Corrections after confirmation are recorded as adjustments on the Opening Balances page." />, children: <ConfirmationTab canConfirm={access.confirmer} /> }] : []),
     ...(hrReader ? [{ key: 'overview', label: 'Employee leave overview', children: <OverviewTab canRequestCancellation={access.submitter} /> }] : []),
-    ...(access.submitter ? [{ key: 'assisted', label: 'HR-assisted application', children: <AssistedTab /> }] : []),
+    ...(access.submitter ? [{ key: 'assisted', label: <SectionLabel text="HR-assisted application" info="Submit leave on an employee's behalf. You are recorded as the submitter and the employee as the applicant. You cannot approve applications you submit, and your own leave goes through self-service." />, children: <AssistedTab /> }] : []),
   ];
 
   return <Tabs items={tabs} destroyOnHidden />;
@@ -98,7 +108,6 @@ function ConfirmationTab({ canConfirm }: { canConfirm: boolean }) {
 
   return (
     <Space direction="vertical" size="middle" className="w-full">
-      <Alert type="info" showIcon message="Confirm opening balances recorded by HR." description="Only proposed positions with explicit dates can be confirmed. The confirmer must not be the person who recorded or last changed the position. Corrections after confirmation are recorded as adjustments on the Opening Balances page." />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <Radio.Group value={status} onChange={(event) => setStatus(event.target.value)} optionType="button" options={[{ value: 'proposed', label: 'Proposed' }, { value: 'excepted', label: 'Excepted' }, { value: 'confirmed', label: 'Confirmed' }]} />
       <Table
@@ -257,7 +266,6 @@ function CancellationQueueTab() {
 
   return (
     <Space direction="vertical" size="middle" className="w-full">
-      <Alert type="info" showIcon message="Review cancellation requests for approved leave." description="You cannot decide a cancellation you requested or one for your own leave. Approval restores the days once; dates in a finalized attendance period cannot be cancelled; calculated attendance is flagged for review, not recalculated." />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
       <Radio.Group value={state} onChange={(event) => setState(event.target.value)} optionType="button" options={['pending', 'approved', 'rejected', 'withdrawn'].map((value) => ({ value, label: value }))} />
       <Table
@@ -351,7 +359,6 @@ function AssistedTab() {
   return (
     <Card>
       <Space direction="vertical" size="middle" className="w-full max-w-xl">
-        <Alert type="info" showIcon message="Submit leave on an employee's behalf." description="You are recorded as the submitter and the employee as the applicant. You cannot approve applications you submit, and your own leave goes through self-service." />
         {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
         <EmployeePicker value={employeeId} onChange={setEmployeeId} />
         <Form form={form} layout="vertical" initialValues={{ day_portion: 'full' }} onFinish={(values) => void submit(values)} disabled={!employeeId}>

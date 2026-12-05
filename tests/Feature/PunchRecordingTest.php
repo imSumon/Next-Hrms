@@ -421,10 +421,10 @@ class PunchRecordingTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code, string $name): Employee
     {
-        return Employee::query()->create([
+        return $this->employedSince(Employee::query()->create([
             'company_id' => $company->id,
             'employee_code' => $code,
             'display_name' => $name,
-        ]);
+        ]));
     }
 }

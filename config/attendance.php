@@ -20,6 +20,23 @@ return [
         'source_name' => 'legacy all_att_log',
         'source_event_prefix' => 'all_att_log:',
         'max_rows' => (int) env('ATTENDANCE_DEVICE_LOG_MAX_ROWS', 2000),
+        // ATT-SYNC-03: one approved time basis per source kind (IANA zone of the stored wall
+        // time). Unset = that kind is blocked. The former single source_timezone is retired so
+        // one switch can never open every source. GEO: D-SYNC-03-GEO; biometric: D-SYNC-03.
+        'time_basis' => [
+            'geo' => env('ATTENDANCE_GEO_TIME_BASIS'),
+            'biometric' => env('ATTENDANCE_BIOMETRIC_TIME_BASIS'),
+        ],
+        // ATT-SYNC-03: legacy GEO company alias -> NREE company id ("alias=id,alias=id"). A GEO
+        // row whose alias does not map to the company holding the card is blocked.
+        'geo_company_aliases' => env('ATTENDANCE_GEO_COMPANY_ALIASES', ''),
+        // ATT-SYNC-03: the dashboard "Sync now" stays off until the PO enables manual sync.
+        'manual_sync_enabled' => (bool) env('ATTENDANCE_MANUAL_SYNC_ENABLED', false),
+        // ATT-SYNC-01 rule 8: relay lag above this is shown as delayed.
+        'delay_threshold_minutes' => (int) env('ATTENDANCE_DEVICE_LOG_DELAY_THRESHOLD_MINUTES', 60),
+        // ATT-SYNC-02: the legacy GEO relay runs only at these wall-clock times (company
+        // timezone), so GEO check-ins since the last run are an expected delay, not a failure.
+        'geo_relay_times' => env('ATTENDANCE_GEO_RELAY_TIMES', '10:00,18:00'),
     ],
 
     /*

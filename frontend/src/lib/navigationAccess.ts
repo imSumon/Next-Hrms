@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { fetchAttendancePeriods, fetchAttendanceSetup, fetchLeaveImpacts } from './attendanceWorkflowApi';
+import { fetchAttendancePeriods, fetchAttendanceSetup, fetchLeaveImpacts, fetchPendingCorrections, fetchPendingMissingPunches } from './attendanceWorkflowApi';
+import { fetchEmployeeDirectory } from './employeeDirectoryApi';
 import { fetchApprovals } from './initialDepartmentApprovalApi';
 import { fetchLeaveAccess } from './leaveApi';
 import { fetchRosterOptions } from './rosterApi';
@@ -16,9 +17,24 @@ export type NavigationAccess = {
   initialDepartmentApprovals: boolean;
   salarySetup: boolean;
   payrollPolicy: boolean;
+  /** UX-02B1: from the same leave-access response (no extra request), matching LeaveLayout's rules. */
+  leaveSelf: boolean;
+  leaveApprovals: boolean;
+  leaveHr: boolean;
+  /** UX-NAV-01B: the employee directory answers 200 (employee managers and operational grants only). */
+  directory: boolean;
+  /** ATT-FIX-01C (H9): the pending-correction list answers 200 (decide_attendance_correction). */
+  correctionDecisions: boolean;
+  missingPunchDecisions: boolean;
+  /** Display name of the employee linked to this membership, when one is linked; null otherwise. */
+  employeeName: string | null;
+  /** UX-NAV-01B: id of the employee linked to this membership (self-service profile), or null. */
+  employeeId: string | null;
+  /** UX-NAV-01A: true once every access check has answered (the landing page waits for it). */
+  loaded: boolean;
 };
 
-const noAccess: NavigationAccess = { leaveTypes: false, leavePositions: false, attendance: false, periods: false, roster: false, attendanceSetup: false, initialDepartmentApprovals: false, salarySetup: false, payrollPolicy: false };
+const noAccess: NavigationAccess = { leaveTypes: false, leavePositions: false, attendance: false, periods: false, roster: false, attendanceSetup: false, initialDepartmentApprovals: false, salarySetup: false, payrollPolicy: false, leaveSelf: false, leaveApprovals: false, leaveHr: false, directory: false, correctionDecisions: false, missingPunchDecisions: false, employeeName: null, employeeId: null, loaded: false };
 
 let cached: Promise<NavigationAccess> | null = null;
 
@@ -36,7 +52,7 @@ let cached: Promise<NavigationAccess> | null = null;
  * reloads the application.
  */
 export function navigationAccess(): Promise<NavigationAccess> {
-  cached ??= Promise.all([fetchLeaveAccess(), fetchLeaveImpacts(), fetchAttendancePeriods(), fetchRosterOptions(), fetchAttendanceSetup(), fetchApprovals(), fetchSalaryHeads(), fetchPolicies()]).then(([leave, impacts, periods, roster, setup, approvals, salaryHeads, policies]) => ({
+  cached ??= Promise.all([fetchLeaveAccess(), fetchLeaveImpacts(), fetchAttendancePeriods(), fetchRosterOptions(), fetchAttendanceSetup(), fetchApprovals(), fetchSalaryHeads(), fetchPolicies(), fetchEmployeeDirectory('', 1), fetchPendingCorrections(), fetchPendingMissingPunches()]).then(([leave, impacts, periods, roster, setup, approvals, salaryHeads, policies, directory, corrections, missingPunches]) => ({
     leaveTypes: leave.status === 'ok' && leave.body.writer,
     leavePositions: leave.status === 'ok' && (leave.body.writer || leave.body.confirmer),
     attendance: impacts.status === 'ok',
@@ -49,6 +65,15 @@ export function navigationAccess(): Promise<NavigationAccess> {
     salarySetup: salaryHeads.status === 'ok',
     // Shown only when the grant-protected payroll policy list answers 200.
     payrollPolicy: policies.status === 'ok',
+    leaveSelf: leave.status === 'ok' && leave.body.employee !== null,
+    leaveApprovals: leave.status === 'ok' && leave.body.approver_levels.length > 0,
+    leaveHr: leave.status === 'ok' && (leave.body.writer || leave.body.confirmer || leave.body.submitter || leave.body.cancellation_reviewer),
+    directory: directory.status === 'ok',
+    correctionDecisions: corrections.status === 'ok',
+    missingPunchDecisions: missingPunches.status === 'ok',
+    employeeName: leave.status === 'ok' ? leave.body.employee?.display_name ?? null : null,
+    employeeId: leave.status === 'ok' ? leave.body.employee?.id ?? null : null,
+    loaded: true,
   }));
   return cached;
 }

@@ -2,6 +2,7 @@
 
 namespace App\Attendance;
 
+use App\Employees\EmploymentEligibility;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendanceDayResult;
 use App\Models\AttendanceDayResultVersion;
@@ -74,6 +75,11 @@ class AttendanceFreshnessCheck
             $workDate = $result->work_date->toDateString();
             $current = $result->currentVersion;
             if (isset($pending[$result->employee_id.'|'.$workDate]) || ! $current instanceof AttendanceDayResultVersion) {
+                continue;
+            }
+            // ATT-FIX-01B (H8): a result outside employment dates is reported once, by the
+            // period report's ineligible_results blocker, not again as stale or unevaluable.
+            if (app(EmploymentEligibility::class)->eligibleOn($companyId, $result->employee_id, $workDate) !== true) {
                 continue;
             }
             $isCorrection = $current->generation_kind === 'correction';

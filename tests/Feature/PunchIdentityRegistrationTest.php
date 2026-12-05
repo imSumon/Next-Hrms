@@ -172,9 +172,13 @@ class PunchIdentityRegistrationTest extends EmployeeDatabaseTestCase
             $table->string('emp_code');
             $table->integer('balid')->nullable();
             $table->string('area')->nullable();
+            $table->string('company')->nullable();
+            $table->string('location')->nullable();
         });
+        // ATT-SYNC-03: a biometric relay row, previewed with an approved biometric basis.
+        config(['attendance.device_log.time_basis.biometric' => 'Asia/Dhaka']);
         DB::connection('device_log_fixture')->table('all_att_log')->insert([
-            ['id' => 1, 'date' => '2026-09-02 08:10:00', 'emp_code' => 'CARD-SRC', 'area' => null],
+            ['id' => 1, 'date' => '2026-09-02 08:10:00', 'emp_code' => 'CARD-SRC', 'balid' => 9000001, 'area' => 'Synthetic gate'],
         ]);
         $sourceBefore = DB::connection('device_log_fixture')->table('all_att_log')->get()->toArray();
         $company = $this->company('Harbor Card Preview');
@@ -248,7 +252,7 @@ class PunchIdentityRegistrationTest extends EmployeeDatabaseTestCase
 
     private function employee(Company $company, string $code): Employee
     {
-        return Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]);
+        return $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => $code, 'display_name' => 'Synthetic '.$code]));
     }
 
     private function signInAsWriter(Company $company): User

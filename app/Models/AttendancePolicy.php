@@ -36,6 +36,7 @@ class AttendancePolicy extends Model
         'combined_leave_status_code',
         // ATT-CALC-LOGIC-03: 'treat_as_in' (default) or 'by_shift_position'.
         'single_punch_rule',
+        'duplicate_punch_seconds',
     ];
 
     /** ATT-CALC-LOGIC-03: the existing behaviour; a lone punch is the arrival. */
@@ -47,9 +48,18 @@ class AttendancePolicy extends Model
     /** @var list<string> */
     public const SINGLE_PUNCH_RULES = [self::SINGLE_PUNCH_TREAT_AS_IN, self::SINGLE_PUNCH_BY_SHIFT_POSITION];
 
+    /**
+     * ATT-FIX-02: the correction fields a company may allow, matching the
+     * attendance_policies_correction_fields_chk constraint: none, or the status code.
+     *
+     * @var list<string>
+     */
+    public const CORRECTION_FIELD_OPTIONS = ['', 'status_code'];
+
     protected function casts(): array
     {
         return [
+            'duplicate_punch_seconds' => 'integer',
             'grace_seconds' => 'integer',
             'early_threshold_seconds' => 'integer',
             'missing_punch_requests' => 'boolean',

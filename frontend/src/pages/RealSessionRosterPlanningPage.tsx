@@ -23,7 +23,7 @@ const stateColors: Record<RosterEntry['roster_state'], string> = { draft: 'orang
 
 export function RealSessionRosterPlanningPage() {
   return (
-    <ShiftRosterLayout title="Monthly Roster Planning">
+    <ShiftRosterLayout title="Monthly Roster Planning" info="Plans the active company's roster. New entries are always drafts. Drafts never affect attendance or employee self-service. Publishing is a schedule publication, not attendance or payroll approval. Imported legacy entries are kept unchanged.">
       <RosterWorkspace />
     </ShiftRosterLayout>
   );
@@ -135,14 +135,16 @@ function RosterWorkspace() {
         return <span className="text-stone-300">·</span>;
       }
       const label = entry.kind === 'off' ? 'OFF' : (entry.shift_name ?? '').slice(0, 3).toUpperCase();
+      // ATT-FIX-03-F1 (D-H8-02): read-only flag; the entry is kept, attendance does not count the day.
+      const outside = entry.outside_employment === true;
       return (
-        <Tooltip title={`${entry.kind === 'off' ? 'Day off' : entry.shift_name ?? 'Shift'} — ${entry.roster_state}`}>
+        <Tooltip title={`${entry.kind === 'off' ? 'Day off' : entry.shift_name ?? 'Shift'} — ${entry.roster_state}${outside ? ' — outside employment: not counted by attendance' : ''}`}>
           {entry.roster_state === 'draft' && !locked ? (
             <Popconfirm title="Discard this draft?" onConfirm={async () => { const result = await discardRosterEntry(entry.id); setNotice(result.status === 'ok' ? { type: 'success', text: 'Draft discarded.' } : { type: 'error', text: resultMessage(result) }); await reload(); }}>
               <Tag color={stateColors[entry.roster_state]} className="m-0 cursor-pointer">{label}</Tag>
             </Popconfirm>
           ) : (
-            <Tag color={stateColors[entry.roster_state]} className="m-0">{label}</Tag>
+            <Tag color={outside ? 'red' : stateColors[entry.roster_state]} className="m-0">{outside ? `${label}!` : label}</Tag>
           )}
         </Tooltip>
       );
@@ -151,8 +153,14 @@ function RosterWorkspace() {
 
   return (
     <Space direction="vertical" size="large" className="w-full">
-      <Alert type="info" showIcon message={`Active company: ${roster.company_name}`} description="New entries are always drafts. Drafts never affect attendance or employee self-service. Publishing is a schedule publication, not attendance or payroll approval. Imported legacy entries are kept unchanged." />
       {notice ? <Alert type={notice.type} showIcon closable message={notice.text} onClose={() => setNotice(null)} /> : null}
+      {(() => {
+        // ATT-FIX-03-F1 (D-H8-02): read-only summary of entries on this page outside employment.
+        const flagged = roster.employees.data.flatMap((row) => Object.values(row.entries).filter((entry) => entry.outside_employment === true).map((entry) => `${row.employee_code} ${entry.work_date} (${entry.roster_state})`));
+        return flagged.length > 0 ? (
+          <Alert type="warning" showIcon message={`${flagged.length} roster entr${flagged.length === 1 ? 'y is' : 'ies are'} outside employment (marked red with "!")`} description={`${flagged.slice(0, 10).join('; ')}${flagged.length > 10 ? `; and ${flagged.length - 10} more` : ''}. Entries are kept unchanged; attendance does not count these days. Drafts can be discarded; published entries stay as history (amendment is a later phase).`} />
+        ) : null;
+      })()}
       <Card>
         <Space wrap size="large" align="end">
           <div>

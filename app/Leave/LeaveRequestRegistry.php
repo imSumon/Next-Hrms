@@ -2,6 +2,7 @@
 
 namespace App\Leave;
 
+use AppmployeesmploymentEligibility;
 use App\Attendance\AttendanceLocks;
 use App\Attendance\LeaveImpactRegistry;
 use App\Audit\EmployeeAuditTrail;
@@ -10,6 +11,7 @@ use App\Models\AttendancePolicy;
 use App\Models\AuditEvent;
 use App\Models\Company;
 use App\Models\CompanyMembership;
+use App\Employees\EmploymentEligibility;
 use App\Models\Employee;
 use App\Models\LeaveApprovalSetting;
 use App\Models\LeaveCancellationRequest;
@@ -60,6 +62,9 @@ class LeaveRequestRegistry
 
         return $this->guarded(function () use ($companyId, $employeeId, $input, $from, $to, $portion, $reason, $channel, $actorId): LeaveRequest {
             $this->lockSchedule($companyId, $employeeId, $from, $to);
+            // ATT-FIX-03 (H8-F1): every date of the request must be inside employment. Checked after
+            // the employee row is share-locked, so a concurrent episode change is either seen or waits.
+            $this->assertEmployed($companyId, $employeeId, $from, $to, 'start_date', 'The leave includes dates outside employment:');
             $type = LeaveType::query()->where('company_id', $companyId)->whereKey($input['leave_type_id'])->first();
             if (! $type instanceof LeaveType) {
                 throw ValidationException::withMessages(['leave_type_id' => 'The leave type must belong to the active company.']);
@@ -142,6 +147,12 @@ class LeaveRequestRegistry
 
                 return $request;
             }
+            // ATT-FIX-03-F1 (D-H8-01): every affirmative approval, intermediate or final, re-checks
+            // employment after share-locking the employee row (episode changes lock it exclusively).
+            // A refusal rolls back this approval: the request stays pending at its current level, with
+            // no balance deduction and no attendance impact; it can still be rejected or withdrawn.
+            Employee::query()->where('company_id', $companyId)->whereKey($request->employee_id)->sharedLock()->first();
+            $this->assertEmployed($companyId, $request->employee_id, $request->start_date, $request->end_date, 'decision', 'This leave cannot be approved because it now includes dates outside employment:');
             if ($level < $request->required_levels) {
                 $request->forceFill(['approved_levels' => $level])->save();
                 $this->audit($companyId, $request, AuditEvent::ACTION_LEAVE_REQUEST_STEP_APPROVED, $previous, $this->snapshot($request) + ['approval_level' => $level], $note);
@@ -390,6 +401,15 @@ class LeaveRequestRegistry
      * (assignment changes), the attendance policy and the roster entries in
      * range, so the day snapshot reflects one consistent schedule.
      */
+    private function assertEmployed(string $companyId, string $employeeId, Carbon $from, Carbon $to, string $field, string $subject): void
+    {
+        $outside = app(EmploymentEligibility::class)->outside($companyId, [$employeeId => EmploymentEligibility::datesBetween($from, $to)]);
+        if ($outside !== []) {
+            $code = (string) Employee::query()->where('company_id', $companyId)->whereKey($employeeId)->value('employee_code');
+            throw ValidationException::withMessages([$field => EmploymentEligibility::message($subject, $outside, [$employeeId => $code])]);
+        }
+    }
+
     private function lockSchedule(string $companyId, string $employeeId, Carbon $from, Carbon $to): void
     {
         Company::query()->whereKey($companyId)->sharedLock()->first();

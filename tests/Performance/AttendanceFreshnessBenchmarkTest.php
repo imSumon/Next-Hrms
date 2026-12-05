@@ -178,7 +178,7 @@ class AttendanceFreshnessBenchmarkTest extends EmployeeDatabaseTestCase
         $events = [];
         for ($i = 1; $i <= $count; $i++) {
             $isNight = $i % 5 === 0;
-            $employee = Employee::query()->create(['company_id' => $company->id, 'employee_code' => sprintf('B0-%s-%04d', $label, $i), 'display_name' => 'Bench Worker '.$i]);
+            $employee = $this->employedSince(Employee::query()->create(['company_id' => $company->id, 'employee_code' => sprintf('B0-%s-%04d', $label, $i), 'display_name' => 'Bench Worker '.$i]));
             ShiftAssignmentCandidate::query()->create(['company_id' => $company->id, 'employee_id' => $employee->id, 'shift_id' => $isNight ? $night->id : $day->id, 'candidate_kind' => 'default']);
             $identityId = $this->id();
             $identities[] = ['id' => $identityId, 'company_id' => $company->id, 'employee_id' => $employee->id, 'identity_value' => $employee->employee_code, 'effective_from' => '2026-01-01 00:00:00+00', 'effective_to' => null, 'created_at' => $now];

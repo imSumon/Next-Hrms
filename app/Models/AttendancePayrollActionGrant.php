@@ -35,6 +35,9 @@ class AttendancePayrollActionGrant extends Model
     /** PAY-M2A (U1): maintain the company payroll policy. Never granted automatically. */
     public const MANAGE_PAYROLL_POLICY = 'manage_payroll_policy';
 
+    /** ATT-FIX-01C (H9): independently approve or reject an attendance status correction. Never granted automatically. */
+    public const DECIDE_ATTENDANCE_CORRECTION = 'decide_attendance_correction';
+
     /**
      * @var list<string>
      */
@@ -51,6 +54,7 @@ class AttendancePayrollActionGrant extends Model
         self::REVIEW_PUNCH_ATTRIBUTION,
         self::MANAGE_SALARY_STRUCTURE,
         self::MANAGE_PAYROLL_POLICY,
+        self::DECIDE_ATTENDANCE_CORRECTION,
     ];
 
     public $incrementing = false;

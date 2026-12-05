@@ -359,76 +359,124 @@ class UatStorageAcl
 \$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 try {
-    Add-Type -Language CSharp -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-using Microsoft.Win32.SafeHandles;
-public static class HrmsUatPathProbe {
-    [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    struct Info { public uint Attributes; public long Created, Accessed, Written; public uint VolumeSerial, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern uint QueryDosDeviceW(string device, StringBuilder target, uint length);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    public static extern uint GetDriveTypeW(string root);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern uint GetFileAttributesW(string name);
-    [DllImport("advapi32.dll", SetLastError = true)]
-    static extern uint GetSecurityInfo(SafeFileHandle handle, int objectType, uint information, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr descriptor);
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr descriptor, uint revision, uint information, out IntPtr text, out uint length);
-    [DllImport("kernel32.dll")]
-    static extern IntPtr LocalFree(IntPtr memory);
-    static string Id(Info info) { return info.VolumeSerial.ToString("X8") + ":" + info.IndexHigh.ToString("X8") + info.IndexLow.ToString("X8"); }
-    // Follows reparse points: the final path and identity of what the path resolves to.
-    public static string[] Identity(string path) {
-        using (SafeFileHandle handle = CreateFileW(path, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
-            if (handle.IsInvalid) { return null; }
-            StringBuilder final = new StringBuilder(32768);
-            uint length = GetFinalPathNameByHandleW(handle, final, (uint) final.Capacity, 0);
-            Info info;
-            if (length == 0 || length >= final.Capacity || !GetFileInformationByHandle(handle, out info)) { return null; }
-            return new string[] { final.ToString(), Id(info) };
+    \$helperRoot = 'C:\\ProgramData\\NREE-HRMS'
+    \$helperFile = 'C:\\ProgramData\\NREE-HRMS\\UAT\\Native\\HrmsUatPathProbe.dll'
+    \$operatorSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+
+    \$trustedPaths = @(
+        'C:\\',
+        'C:\\ProgramData',
+        \$helperRoot,
+        "\$helperRoot\\UAT",
+        "\$helperRoot\\UAT\\Native",
+        \$helperFile
+    )
+
+    foreach (\$trustedPath in \$trustedPaths) {
+        \$item = Get-Item -LiteralPath \$trustedPath -Force
+
+        if ((\$item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'helper_path'
+        }
+
+        if (\$trustedPath -ne \$helperFile -and -not \$item.PSIsContainer) {
+            throw 'helper_directory'
+        }
+
+        if (\$trustedPath -eq \$helperFile -and \$item.PSIsContainer) {
+            throw 'helper_file'
         }
     }
-    // Does not follow reparse points: identity, attributes and owner+DACL SDDL read through one handle.
-    // status: ok | missing (ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND only) | error
-    public static string[] Snapshot(string path) {
-        using (SafeFileHandle handle = CreateFileW(path, 0x00020080, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero)) {
-            if (handle.IsInvalid) {
-                int error = Marshal.GetLastWin32Error();
-                return new string[] { (error == 2 || error == 3) ? "missing" : "error", null, null, null };
+
+    \$allowedHelperSids = @('S-1-5-18', 'S-1-5-32-544', \$operatorSid)
+
+    foreach (\$trustedPath in \$trustedPaths[2..5]) {
+        \$acl = Get-Acl -LiteralPath \$trustedPath
+        \$owner = \$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+
+        if (\$owner -ne 'S-1-5-32-544') {
+            throw 'helper_owner'
+        }
+
+        \$isRoot = \$trustedPath -eq \$helperRoot
+
+        if (\$acl.AreAccessRulesProtected -ne \$isRoot) {
+            throw 'helper_protection'
+        }
+
+        \$raw = New-Object Security.AccessControl.RawSecurityDescriptor(
+            \$acl.GetSecurityDescriptorBinaryForm(), 0
+        )
+
+        if (\$null -eq \$raw.DiscretionaryAcl -or \$raw.DiscretionaryAcl.Count -ne 3) {
+            throw 'helper_dacl'
+        }
+
+        \$seen = @{}
+
+        foreach (\$ace in \$raw.DiscretionaryAcl) {
+            if (\$ace -isnot [Security.AccessControl.CommonAce] -or \$ace.IsCallback) {
+                throw 'helper_ace'
             }
-            Info info;
-            if (!GetFileInformationByHandle(handle, out info)) { return new string[] { "error", null, null, null }; }
-            IntPtr owner, group, dacl, sacl, descriptor;
-            if (GetSecurityInfo(handle, 1, 0x1 | 0x4, out owner, out group, out dacl, out sacl, out descriptor) != 0) { return new string[] { "error", null, null, null }; }
-            try {
-                IntPtr text; uint length;
-                if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, 0x1 | 0x4, out text, out length)) { return new string[] { "error", null, null, null }; }
-                try { return new string[] { "ok", Id(info), info.Attributes.ToString(), Marshal.PtrToStringUni(text) }; }
-                finally { LocalFree(text); }
-            } finally { LocalFree(descriptor); }
+
+            if (\$ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) {
+                throw 'helper_ace_type'
+            }
+
+            \$sid = \$ace.SecurityIdentifier.Value
+
+            if (\$sid -notin \$allowedHelperSids -or \$seen.ContainsKey(\$sid)) {
+                throw 'helper_principal'
+            }
+
+            if (\$ace.IsInherited -eq \$isRoot) {
+                throw 'helper_inheritance'
+            }
+
+            \$expectedRights = if (\$sid -eq \$operatorSid) {
+                [int][Security.AccessControl.FileSystemRights]'ReadAndExecute,Synchronize'
+            } else {
+                [int][Security.AccessControl.FileSystemRights]::FullControl
+            }
+
+            if (\$ace.AccessMask -ne \$expectedRights) {
+                throw 'helper_rights'
+            }
+
+            if (([int]\$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) -ne 0) {
+                throw 'helper_ineffective_ace'
+            }
+
+            \$seen[\$sid] = \$true
+        }
+
+        if (\$seen.Count -ne 3) {
+            throw 'helper_missing_principal'
         }
     }
-    // True only when the path is positively absent.
-    public static bool Missing(string path) {
-        if (GetFileAttributesW(path) != 0xFFFFFFFF) { return false; }
-        int error = Marshal.GetLastWin32Error();
-        return error == 2 || error == 3;
+
+    \$helperBytes = [IO.File]::ReadAllBytes(\$helperFile)
+
+    if (\$helperBytes.Length -ne 5632) {
+        throw 'helper_size'
     }
-    public static string DosDevice(string drive) {
-        StringBuilder target = new StringBuilder(4096);
-        return QueryDosDeviceW(drive, target, (uint) target.Capacity) == 0 ? null : target.ToString();
+
+    \$sha = [Security.Cryptography.SHA256]::Create()
+
+    try {
+        \$helperHash = [BitConverter]::ToString(
+            \$sha.ComputeHash(\$helperBytes)
+        ).Replace('-', '')
+    } finally {
+        \$sha.Dispose()
     }
-}
-'@
+
+    if (\$helperHash -cne '5A5FBB092353750237F696DF9A60708920FE032541589410C5DB6359242F5A1A') {
+        throw 'helper_integrity'
+    }
+
+    \$assembly = [Reflection.Assembly]::Load(\$helperBytes)
+    \$null = \$assembly.GetType('HrmsUatPathProbe', \$true)
     \$storage = \$env:HRMS_UAT_ACL_STORAGE
     \$base = \$env:HRMS_UAT_ACL_BASE
     if ([string]::IsNullOrEmpty(\$storage) -or [string]::IsNullOrEmpty(\$base)) { throw 'missing' }
